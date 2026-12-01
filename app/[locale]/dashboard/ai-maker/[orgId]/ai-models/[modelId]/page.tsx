@@ -167,8 +167,6 @@ const providerLabels: Record<string, string> = {
   HUGGINGFACE: 'HuggingFace',
 };
 
-const dataspaceUrl = process.env.NEXT_PUBLIC_DATASPACE_API_URL || '';
-
 const EVALUATIONS_UPDATED_AT_SORT = [{ field: 'updatedAt', direction: 'desc' as const }];
 
 const formatEvaluationDate = (dateString: string | null) => {
