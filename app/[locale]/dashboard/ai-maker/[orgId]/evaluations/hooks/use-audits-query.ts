@@ -165,6 +165,13 @@ export const useAuditsQuery = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isReady, filters, sorting, pagination, fetchAudits]);
 
+  // A new filter can shrink the result set, so go back to the first page
+  // instead of requesting an offset that may no longer exist.
+  const applyFilters = (next: TableFiltersState) => {
+    setFilters(next);
+    setPagination((prev) => ({ ...prev, offset: 0 }));
+  };
+
   // Poll while the visible page still contains any non-terminal audits.
   const shouldPoll = audits.some((a) => isActiveEvaluationStatus(a.status));
   useEffect(() => {
@@ -184,7 +191,7 @@ export const useAuditsQuery = ({
     filters,
     sorting,
     pagination,
-    setFilters,
+    setFilters: applyFilters,
     setSorting,
     setPagination,
     refetch: fetchAudits,

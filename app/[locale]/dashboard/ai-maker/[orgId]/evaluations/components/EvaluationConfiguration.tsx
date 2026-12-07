@@ -70,10 +70,6 @@ interface EvaluationConfigurationProps {
 const EvaluationConfiguration: React.FC<EvaluationConfigurationProps> = ({
   auditType,
   setAuditType,
-  auditorName,
-  setAuditorName,
-  organisationName,
-  setOrganisationName,
   auditObjective,
   setAuditObjective,
   auditScope,
@@ -103,21 +99,10 @@ const EvaluationConfiguration: React.FC<EvaluationConfigurationProps> = ({
     { value: 'manual', label: 'Manual' },
   ];
 
-  // Helper function to format selected metrics as comma-separated string with truncation
-  const formatSelectedMetrics = (selected: SelectOption[]): string => {
-    if (!selected || selected.length === 0) {
-      return 'Select sub-modules from dropdown';
-    }
-
-    const labels = selected.map((item) => item.label);
-    const joined = labels.join(', ');
-
-    if (joined.length <= 40) {
-      return joined;
-    }
-
-    return joined.substring(0, 37) + '...';
-  };
+  // Comma-separated labels of the selected sub-modules ('' when none). The input
+  // truncates it with a CSS ellipsis when it does not fit.
+  const joinSelectedMetricLabels = (selected: SelectOption[]): string =>
+    (selected ?? []).map((item) => item.label).join(', ');
 
   const modulesSection = (
     <div className="mb-6">
@@ -177,6 +162,7 @@ const EvaluationConfiguration: React.FC<EvaluationConfigurationProps> = ({
                           }))
                           .filter((opt) => opt.value)
                       : [];
+                const selectedLabels = joinSelectedMetricLabels(selectedMetric);
                 return (
                   <div
                     key={moduleKey}
@@ -263,7 +249,7 @@ const EvaluationConfiguration: React.FC<EvaluationConfigurationProps> = ({
                           labelHidden
                           list={metricOptions}
                           selectedValue={selectedMetric}
-                          placeholder={formatSelectedMetrics(selectedMetric)}
+                          placeholder={selectedLabels || 'Select sub-modules from dropdown'}
                           onChange={async (value) => {
                             const nextSelected = Array.isArray(value)
                               ? value
