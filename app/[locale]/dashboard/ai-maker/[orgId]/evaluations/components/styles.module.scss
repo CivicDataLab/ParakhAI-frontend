@@ -1366,6 +1366,20 @@
   width: 100%;
   max-width: 100%;
   min-width: 0;
+
+  // opub-ui overlays the clear + chevron buttons on the input's right edge;
+  // reserve their width so the selected sub-modules aren't hidden under them,
+  // and end long selections with an ellipsis.
+  input[role='combobox'] {
+    padding-right: var(--space-16);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+
+    &::placeholder {
+      text-overflow: ellipsis;
+    }
+  }
 }
 
 .modeOfEvaluationDropdown {
