@@ -21,6 +21,9 @@ const EntityCard = ({ org, locale }: { org: Organization; locale: string }) => {
     <Link
       key={org.name}
       href={`/${locale}/dashboard/ai-maker/${org.id}`}
+      // Users can have dozens of orgs; prefetching every visible card fires a
+      // burst of RSC requests that can 503 and take /api/auth/session with it.
+      prefetch={false}
       className="hover:border-highlight group flex h-72 w-56 flex-col items-center gap-3 rounded-2 border-2 border-solid border-baseGraySlateSolid4 bg-white px-4 py-5 text-center transition-all"
     >
       <div className="flex h-full w-full items-center justify-center rounded-2">
