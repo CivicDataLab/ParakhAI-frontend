@@ -729,8 +729,12 @@ const AuditorModelDetailPage = () => {
                     <Button
                       kind="primary"
                       onClick={() => {
-                        if (assignedVersions[0]) {
-                          handleStartEvaluation(parseInt(assignedVersions[0].id));
+                        // Only an accepted assignment lets the auditor work inside the organisation
+                        const startableVersion = assignedVersions.find((v) =>
+                          isActiveAssignmentStatus(getAssignmentForVersion(parseInt(v.id))?.status)
+                        );
+                        if (startableVersion) {
+                          handleStartEvaluation(parseInt(startableVersion.id));
                         } else {
                           router.push(
                             `/${locale}/dashboard/auditor/evaluations/new?modelId=${modelId}`
