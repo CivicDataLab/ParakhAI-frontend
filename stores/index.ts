@@ -22,16 +22,8 @@ interface DashboardStore {
 
 export const useDashboardStore = create<DashboardStore>((set) => ({
   entityDetails: null,
-  userDetails: {
-    me: {
-      id: 'user-123',
-      name: 'John Doe',
-      email: 'john.doe@example.com',
-      image:
-        'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=32&h=32&fit=crop&crop=face',
-      role: 'user',
-    },
-  },
+  // No profile until one is loaded: the signed-in person's identity otherwise comes from their login token
+  userDetails: null,
   setEntityDetails: (data) => set({ entityDetails: data }),
   setUserDetails: (data) => set({ userDetails: data }),
   allEntityDetails: null,

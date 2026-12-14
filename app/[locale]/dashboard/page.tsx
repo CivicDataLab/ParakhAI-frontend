@@ -25,8 +25,8 @@ const UserDashboard = () => {
   const params = useParams();
   const locale = (params?.locale as string) || 'en';
   const router = useRouter();
-  const { request } = useGraphQL();
-  const { userDetails, setAllEntityDetails } = useDashboardStore();
+  const { request, isAuthenticated } = useGraphQL();
+  const { setAllEntityDetails } = useDashboardStore();
 
   const [organizations, setOrganizations] = useState<{ id: string }[]>([]);
   const [orgsLoading, setOrgsLoading] = useState(true);
@@ -68,10 +68,11 @@ const UserDashboard = () => {
       }
     };
 
-    if (userDetails?.me) {
+    // Wait for the sign-in to finish before asking for the person's organisations
+    if (isAuthenticated) {
       fetchOrgs();
     }
-  }, [request, userDetails?.me, setAllEntityDetails]);
+  }, [request, isAuthenticated, setAllEntityDetails]);
 
   const handleRoleCardClick = (event: React.MouseEvent<HTMLAnchorElement>, label: string) => {
     if (label === 'AI Maker' && !orgsLoading && organizations.length === 0) {
@@ -107,7 +108,7 @@ const UserDashboard = () => {
         ]}
       />
 
-      {!userDetails?.me ? (
+      {!isAuthenticated ? (
         <Loading />
       ) : (
         <div className="role-selection-container mx-auto max-w-7xl overflow-visible px-4 pb-10 pt-6 sm:px-6 md:px-8 lg:px-12 xl:px-32">
