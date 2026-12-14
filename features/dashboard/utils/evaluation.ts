@@ -57,6 +57,64 @@ export const isProgressComplete = (progress: number | null | undefined): boolean
   typeof progress === 'number' && progress >= 100;
 
 // ---------------------------------------------------------------------------
+// Run step: what a running bulk evaluation is doing
+// ---------------------------------------------------------------------------
+
+/** A bulk run's steps, in order, as the backend records them; the percentage is each step's own. */
+const RUN_STEPS = [
+  { stage: 'GENERATING_RESPONSES', label: 'Generating model responses', showsPercent: true },
+  { stage: 'EVALUATING_RESPONSES', label: 'Evaluating responses', showsPercent: true },
+  { stage: 'SUMMARISING_RESULTS', label: 'Summarising results', showsPercent: false },
+] as const;
+
+export type RunStep = {
+  label: string;
+  /** Position among the steps, from 1; null while the run waits to start */
+  number: number | null;
+  total: number;
+  showsPercent: boolean;
+};
+
+/**
+ * The step a running bulk evaluation is on. Null when there is no step to show (a playground
+ * evaluation, or a run started before steps were recorded): the page then shows the plain percentage.
+ */
+export const getRunStep = (
+  status: string | null | undefined,
+  progressStage: string | null | undefined,
+  isPlayground: boolean
+): RunStep | null => {
+  if (isPlayground) return null;
+  const index = RUN_STEPS.findIndex((step) => step.stage === progressStage?.toUpperCase());
+  if (index >= 0) {
+    const { label, showsPercent } = RUN_STEPS[index];
+    return { label, number: index + 1, total: RUN_STEPS.length, showsPercent };
+  }
+  if (status?.toUpperCase() === EVALUATION_STATUS.QUEUED) {
+    return {
+      label: 'Waiting to start',
+      number: null,
+      total: RUN_STEPS.length,
+      showsPercent: false,
+    };
+  }
+  return null;
+};
+
+/** The progress line and bar for a running evaluation, e.g. "Step 1 of 3: Generating model responses · 40%". */
+export const describeRunProgress = (
+  step: RunStep | null,
+  percent: number
+): { text: string; barValue: number } => {
+  if (!step) return { text: `Evaluation Progress : ${percent}%`, barValue: percent };
+  if (step.number === null) return { text: step.label, barValue: 0 };
+  const name = `Step ${step.number} of ${step.total}: ${step.label}`;
+  return step.showsPercent
+    ? { text: `${name} · ${percent}%`, barValue: percent }
+    : { text: name, barValue: 100 };
+};
+
+// ---------------------------------------------------------------------------
 // Display / format helpers
 // ---------------------------------------------------------------------------
 
