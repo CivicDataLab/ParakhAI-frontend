@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { IconArrowLeft } from '@tabler/icons-react';
 import { Button, Spinner, Text } from 'opub-ui';
+import { getAssignmentOrganization } from '@/features/dashboard/utils/assignment-organization';
 import { useAppSession } from '@/hooks/use-app-session';
 import { useGraphQL } from '@/lib/graphql-client';
 import { isActiveAssignmentStatus } from '@/constants';
@@ -16,6 +17,8 @@ const GET_MY_ASSIGNMENTS_FOR_MODEL = `
     myAssignments(modelId: $modelId) {
       id
       organizationId
+      organizationName
+      organizationLogoUrl
       modelId
       modelName
       modelVersionId
@@ -24,19 +27,11 @@ const GET_MY_ASSIGNMENTS_FOR_MODEL = `
   }
 `;
 
-const GET_ORGANIZATION = `
-  query GetOrganization($orgId: ID!) {
-    organization(orgId: $orgId) {
-      id
-      name
-      logoUrl
-    }
-  }
-`;
-
 type Assignment = {
   id: string;
   organizationId: string;
+  organizationName: string;
+  organizationLogoUrl: string | null;
   modelId: string;
   modelName: string;
   modelVersionId: number;
@@ -57,10 +52,6 @@ const AuditorNewEvaluationPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [validAssignment, setValidAssignment] = useState<Assignment | null>(null);
-  const [organization, setOrganization] = useState<{
-    name: string;
-    logoUrl: string | null;
-  } | null>(null);
 
   useEffect(() => {
     if (!isAuthenticated || isSessionLoading) return;
@@ -90,21 +81,6 @@ const AuditorNewEvaluationPage = () => {
 
         if (assignment) {
           setValidAssignment(assignment);
-
-          // Fetch organization details for context
-          try {
-            const orgResponse = await request(GET_ORGANIZATION, {
-              orgId: assignment.organizationId,
-            });
-            if (orgResponse?.organization) {
-              setOrganization({
-                name: orgResponse.organization.name,
-                logoUrl: orgResponse.organization.logoUrl,
-              });
-            }
-          } catch (orgErr) {
-            console.warn('Could not fetch organization details:', orgErr);
-          }
         } else {
           setError(
             "You don't have an accepted assignment for this model. Please accept the invitation first."
@@ -168,9 +144,11 @@ const AuditorNewEvaluationPage = () => {
   }
 
   if (validAssignment) {
-    // Render the evaluation form inline with organization context
+    // Render the evaluation form inline, with the inviting organisation's name and logo from the invitation
     return (
-      <OrganizationContext.Provider value={{ organization, isLoading: false }}>
+      <OrganizationContext.Provider
+        value={{ organization: getAssignmentOrganization([validAssignment]), isLoading: false }}
+      >
         <NewEvaluationContent orgId={validAssignment.organizationId} fromAuditor={true} />
       </OrganizationContext.Provider>
     );
