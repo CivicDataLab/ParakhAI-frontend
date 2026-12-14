@@ -7,6 +7,11 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { IconArrowLeft, IconCheck, IconPlayerPlay, IconX } from '@tabler/icons-react';
 import { createColumnHelper } from '@tanstack/react-table';
 import { Badge, Button, DataTable, Divider, Spinner, Tag, Text, toast, Tooltip } from 'opub-ui';
+import {
+  getAssignmentOrganization,
+  type AssignmentOrganization,
+} from '@/features/dashboard/utils/assignment-organization';
+import MediaImage from '@/components/common/MediaImage';
 import RichTextRenderer from '@/components/common/RichTextRenderer';
 import { useAppSession } from '@/hooks/use-app-session';
 import { useGraphQL } from '@/lib/graphql-client';
@@ -18,7 +23,12 @@ import {
   getEvaluationModeLabel,
   isActiveAssignmentStatus,
 } from '@/constants';
-import { formatAssignmentStatusLabel, formatStatusLabel, isPendingAssignmentStatus } from '@/utils';
+import {
+  formatAssignmentStatusLabel,
+  formatStatusLabel,
+  isPendingAssignmentStatus,
+  mediaUrl,
+} from '@/utils';
 import ModelSelectionModal from '../../../ai-maker/[orgId]/evaluations/components/ModelSelectionModal';
 
 const GET_AI_MODEL = `
@@ -135,6 +145,8 @@ const GET_MY_ASSIGNMENTS_FOR_MODEL = `
     myAssignments(modelId: $modelId) {
       id
       organizationId
+      organizationName
+      organizationLogoUrl
       modelId
       modelName
       modelVersionId
@@ -189,6 +201,7 @@ type AuditorAssignment = {
   id: string;
   organizationId: string;
   organizationName?: string;
+  organizationLogoUrl?: string | null;
   modelId: string;
   modelVersionId: number;
   versionLabel?: string;
@@ -230,6 +243,7 @@ const AuditorModelDetailPage = () => {
 
   const [model, setModel] = React.useState<AIModel | null>(null);
   const [assignments, setAssignments] = React.useState<AuditorAssignment[]>([]);
+  const [organization, setOrganization] = React.useState<AssignmentOrganization | null>(null);
   const [evaluations, setEvaluations] = React.useState<Evaluation[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -244,19 +258,37 @@ const AuditorModelDetailPage = () => {
     const fetchData = async () => {
       try {
         setLoading(true);
-        const [modelResponse, assignmentsResponse, evaluationsResponse] = await Promise.all([
-          request<{ aiModel: AIModel }>(GET_AI_MODEL, { modelId }),
-          request(GET_MY_ASSIGNMENTS_FOR_MODEL, { modelId }),
+        const [assignmentsResponse, evaluationsResponse] = await Promise.all([
+          request<{ myAssignments: AuditorAssignment[] }>(GET_MY_ASSIGNMENTS_FOR_MODEL, {
+            modelId,
+          }),
           request<{ myEvaluations: Evaluation[] }>(GET_MY_EVALUATIONS, {
             modelId,
             limit: 50,
           }),
         ]);
 
-        if (modelResponse?.aiModel) setModel(modelResponse.aiModel);
-        if (assignmentsResponse?.myAssignments) {
-          setAssignments(assignmentsResponse.myAssignments);
+        const myAssignments = assignmentsResponse?.myAssignments ?? [];
+        setAssignments(myAssignments);
+
+        // Only someone invited to evaluate this model sees its details
+        const assignmentOrganization = getAssignmentOrganization(myAssignments);
+        if (!assignmentOrganization) {
+          setError("You haven't been invited to evaluate this model.");
+          return;
         }
+        setOrganization(assignmentOrganization);
+
+        // Naming the organisation lets the backend check the model against the invitations there
+        const modelResponse = await request<{ aiModel: AIModel }>(
+          GET_AI_MODEL,
+          { modelId },
+          assignmentOrganization.orgIdToName
+            ? { organization: assignmentOrganization.orgIdToName }
+            : undefined
+        );
+        if (modelResponse?.aiModel) setModel(modelResponse.aiModel);
+
         if (evaluationsResponse?.myEvaluations) {
           setEvaluations(
             [...evaluationsResponse.myEvaluations].sort(
@@ -463,9 +495,32 @@ const AuditorModelDetailPage = () => {
           <div className="lg:border-r border-gray-100 min-w-0 flex-1">
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-3">
-                <Text variant="heading3xl" fontWeight="semibold">
-                  {model.displayName}
-                </Text>
+                <div className="flex items-center justify-between gap-4">
+                  <Text variant="heading3xl" fontWeight="semibold">
+                    {model.displayName}
+                  </Text>
+
+                  {/* The organisation whose model this is */}
+                  {organization && (
+                    <Tooltip content={organization.name || 'Organization'}>
+                      <div className="flex h-14 w-32 shrink-0 items-center justify-end">
+                        {organization.logoUrl ? (
+                          <MediaImage
+                            src={mediaUrl(organization.logoUrl)}
+                            alt={`${organization.name} logo`}
+                            width={128}
+                            height={56}
+                            className="max-h-full w-auto object-contain"
+                          />
+                        ) : (
+                          <div className="bg-gray-100 text-gray-500 flex h-12 w-12 items-center justify-center rounded-full font-bold">
+                            {organization.name.substring(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                      </div>
+                    </Tooltip>
+                  )}
+                </div>
 
                 {/* <div className="flex flex-wrap gap-2">
                   {model.sectors?.slice(0, 1).map((sector, index) => (
