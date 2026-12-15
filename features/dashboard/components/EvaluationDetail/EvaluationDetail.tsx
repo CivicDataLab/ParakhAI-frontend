@@ -98,6 +98,7 @@ const EvaluationDetail = ({
     isPlaygroundInProgress,
     riskSummary,
     progressPercent,
+    runStep,
     auditModelType,
     evaluationScopeDisplay,
     passRate,
@@ -158,7 +159,7 @@ const EvaluationDetail = ({
         />
       )}
 
-      {isRunning && <EvaluationProgressSection progressPercent={progressPercent} />}
+      {isRunning && <EvaluationProgressSection progressPercent={progressPercent} step={runStep} />}
 
       {(isCompletedEvaluationStatus(audit.status) || audit.completedAt) &&
         !isAuditFailed(audit.status) && (

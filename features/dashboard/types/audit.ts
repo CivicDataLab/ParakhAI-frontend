@@ -25,6 +25,8 @@ export type Audit = {
   startedAt: string | null;
   completedAt: string | null;
   progressPercentage?: number | null;
+  /** The step a bulk run is on (GENERATING_RESPONSES, EVALUATING_RESPONSES, SUMMARISING_RESULTS); null before it starts */
+  progressStage?: string | null;
 };
 
 export type TestCase = {
@@ -33,7 +35,7 @@ export type TestCase = {
   output: string;
   evaluationModule: string;
   evaluationMetric: string;
-  riskSeverity: "High" | "Medium" | "Low" | "No risk";
+  riskSeverity: 'High' | 'Medium' | 'Low' | 'No risk';
   reason: string;
 };
 

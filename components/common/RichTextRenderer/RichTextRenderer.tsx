@@ -1,22 +1,23 @@
-"use client";
+'use client';
 
-import React from "react";
+import React from 'react';
+import { sanitizeRichText } from './sanitize-rich-text';
 
 interface RichTextRendererProps {
   content: string;
   className?: string;
 }
 
-const RichTextRenderer: React.FC<RichTextRendererProps> = ({
-  content,
-  className = "",
-}) => {
+const RichTextRenderer: React.FC<RichTextRendererProps> = ({ content, className = '' }) => {
+  // The HTML is untrusted, so it is cleaned first; cleaning needs the browser, so server rendering shows nothing
+  const [safeHtml, setSafeHtml] = React.useState('');
+  React.useEffect(() => {
+    setSafeHtml(sanitizeRichText(content || ''));
+  }, [content]);
+
   return (
-    <div className={`rich-text-content overflow-hidden max-w-full ${className}`}>
-      <div
-        className="ql-editor overflow-hidden"
-        dangerouslySetInnerHTML={{ __html: content || "" }}
-      />
+    <div className={`rich-text-content max-w-full overflow-hidden ${className}`}>
+      <div className="ql-editor overflow-hidden" dangerouslySetInnerHTML={{ __html: safeHtml }} />
       <style jsx global>{`
         .ql-editor {
           box-sizing: border-box;
@@ -48,8 +49,7 @@ const RichTextRenderer: React.FC<RichTextRendererProps> = ({
         .ql-editor h6 {
           margin: 0;
           padding: 0;
-          counter-reset: list-1 list-2 list-3 list-4 list-5 list-6 list-7 list-8
-            list-9;
+          counter-reset: list-1 list-2 list-3 list-4 list-5 list-6 list-7 list-8 list-9;
         }
         .ql-editor ol,
         .ql-editor ul {

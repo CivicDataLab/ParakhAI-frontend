@@ -2,7 +2,7 @@
 export {
   GET_AUDIT_RESULTS_QUERY,
   SUBMIT_AUDIT_REVIEW_MUTATION,
-} from "@/features/ai-maker/api/bulk-evaluation-queries";
+} from '@/features/ai-maker/api/bulk-evaluation-queries';
 
 export const GET_AUDIT_QUERY = `
   query GetAudit($auditId: ID!) {
@@ -31,6 +31,7 @@ export const GET_AUDIT_QUERY = `
       startedAt
       completedAt
       progressPercentage
+      progressStage
     }
   }
 `;
