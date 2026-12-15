@@ -60,11 +60,11 @@ export const isProgressComplete = (progress: number | null | undefined): boolean
 // Run step: what a running bulk evaluation is doing
 // ---------------------------------------------------------------------------
 
-/** A bulk run's steps, in order, as the backend records them; the percentage is each step's own. */
+/** A bulk run's steps, in order, as the backend records them. */
 const RUN_STEPS = [
-  { stage: 'GENERATING_RESPONSES', label: 'Generating model responses', showsPercent: true },
-  { stage: 'EVALUATING_RESPONSES', label: 'Evaluating responses', showsPercent: true },
-  { stage: 'SUMMARISING_RESULTS', label: 'Summarising results', showsPercent: false },
+  { stage: 'GENERATING_RESPONSES', label: 'Generating model responses' },
+  { stage: 'EVALUATING_RESPONSES', label: 'Evaluating responses' },
+  { stage: 'SUMMARISING_RESULTS', label: 'Summarising results' },
 ] as const;
 
 export type RunStep = {
@@ -72,7 +72,6 @@ export type RunStep = {
   /** Position among the steps, from 1; null while the run waits to start */
   number: number | null;
   total: number;
-  showsPercent: boolean;
 };
 
 /**
@@ -87,31 +86,24 @@ export const getRunStep = (
   if (isPlayground) return null;
   const index = RUN_STEPS.findIndex((step) => step.stage === progressStage?.toUpperCase());
   if (index >= 0) {
-    const { label, showsPercent } = RUN_STEPS[index];
-    return { label, number: index + 1, total: RUN_STEPS.length, showsPercent };
+    return { label: RUN_STEPS[index].label, number: index + 1, total: RUN_STEPS.length };
   }
   if (status?.toUpperCase() === EVALUATION_STATUS.QUEUED) {
-    return {
-      label: 'Waiting to start',
-      number: null,
-      total: RUN_STEPS.length,
-      showsPercent: false,
-    };
+    return { label: 'Waiting to start', number: null, total: RUN_STEPS.length };
   }
   return null;
 };
 
-/** The progress line and bar for a running evaluation, e.g. "Step 1 of 3: Generating model responses · 40%". */
-export const describeRunProgress = (
-  step: RunStep | null,
-  percent: number
-): { text: string; barValue: number } => {
-  if (!step) return { text: `Evaluation Progress : ${percent}%`, barValue: percent };
-  if (step.number === null) return { text: step.label, barValue: 0 };
-  const name = `Step ${step.number} of ${step.total}: ${step.label}`;
-  return step.showsPercent
-    ? { text: `${name} · ${percent}%`, barValue: percent }
-    : { text: name, barValue: 100 };
+/**
+ * The progress line for a running evaluation, e.g.
+ * "Evaluation Progress : 18% · Generating model responses (step 1 of 3)". The percentage is the
+ * whole run's, the same one the single bar shows.
+ */
+export const describeRunProgress = (step: RunStep | null, percent: number): string => {
+  const overall = `Evaluation Progress : ${percent}%`;
+  if (!step) return overall;
+  if (step.number === null) return `${overall} · ${step.label}`;
+  return `${overall} · ${step.label} (step ${step.number} of ${step.total})`;
 };
 
 // ---------------------------------------------------------------------------
