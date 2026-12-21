@@ -57,6 +57,56 @@ export const isProgressComplete = (progress: number | null | undefined): boolean
   typeof progress === 'number' && progress >= 100;
 
 // ---------------------------------------------------------------------------
+// Run step: what a running bulk evaluation is doing
+// ---------------------------------------------------------------------------
+
+/** A bulk run's steps, in order, as the backend records them. */
+const RUN_STEPS = [
+  { stage: 'GENERATING_RESPONSES', label: 'Generating model responses' },
+  { stage: 'EVALUATING_RESPONSES', label: 'Evaluating responses' },
+  { stage: 'SUMMARISING_RESULTS', label: 'Summarising results' },
+] as const;
+
+export type RunStep = {
+  label: string;
+  /** Position among the steps, from 1; null while the run waits to start */
+  number: number | null;
+  total: number;
+};
+
+/**
+ * The step a running bulk evaluation is on. Null when there is no step to show (a playground
+ * evaluation, or a run started before steps were recorded): the page then shows the plain percentage.
+ */
+export const getRunStep = (
+  status: string | null | undefined,
+  progressStage: string | null | undefined,
+  isPlayground: boolean
+): RunStep | null => {
+  if (isPlayground) return null;
+  const index = RUN_STEPS.findIndex((step) => step.stage === progressStage?.toUpperCase());
+  if (index >= 0) {
+    return { label: RUN_STEPS[index].label, number: index + 1, total: RUN_STEPS.length };
+  }
+  if (status?.toUpperCase() === EVALUATION_STATUS.QUEUED) {
+    return { label: 'Waiting to start', number: null, total: RUN_STEPS.length };
+  }
+  return null;
+};
+
+/**
+ * The progress line for a running evaluation, e.g.
+ * "Evaluation Progress : 18% · Generating model responses (step 1 of 3)". The percentage is the
+ * whole run's, the same one the single bar shows.
+ */
+export const describeRunProgress = (step: RunStep | null, percent: number): string => {
+  const overall = `Evaluation Progress : ${percent}%`;
+  if (!step) return overall;
+  if (step.number === null) return `${overall} · ${step.label}`;
+  return `${overall} · ${step.label} (step ${step.number} of ${step.total})`;
+};
+
+// ---------------------------------------------------------------------------
 // Display / format helpers
 // ---------------------------------------------------------------------------
 

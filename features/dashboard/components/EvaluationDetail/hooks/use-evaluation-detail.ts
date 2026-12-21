@@ -3,10 +3,12 @@
 import { useEffect, useState } from 'react';
 import type { RiskDistribution } from '@/features/dashboard/types/audit';
 import {
+  getRunStep,
   isAuditInProgress,
   isPlaygroundEvaluationMode,
   parseEvaluatorRecommendation,
   readRiskCount,
+  type RunStep,
 } from '@/features/dashboard/utils/evaluation';
 import {
   EVALUATION_STATUS,
@@ -61,6 +63,7 @@ export type UseEvaluationDetailReturn = {
     isEvaluationComplete: boolean;
     riskSummary: { low: number; medium: number; high: number };
     progressPercent: number;
+    runStep: RunStep | null;
     auditModelType: string;
     evaluationScopeDisplay: string;
     passRate: number | string;
@@ -162,6 +165,7 @@ export function useEvaluationDetail(
   };
 
   const progressPercent = Math.round(data.evaluationProgress ?? 0);
+  const runStep = getRunStep(data.audit?.status, data.audit?.progressStage, isPlaygroundEvaluation);
 
   const auditModelType =
     data.audit?.modelSnapshot?.modelType ||
@@ -264,6 +268,7 @@ export function useEvaluationDetail(
       isEvaluationComplete,
       riskSummary,
       progressPercent,
+      runStep,
       auditModelType,
       evaluationScopeDisplay,
       passRate: getPassRate(),
