@@ -103,5 +103,4 @@ Backend first: the page asks for a field an older backend doesn't have. Roll bac
 
 ## Limitations & future work
 
-- Prompts added by uploading a file aren't stored, so they have to be uploaded again. Typed ones are kept.
 - An evaluation in draft that is opened by its old address still shows the evaluation page, not the draft.
