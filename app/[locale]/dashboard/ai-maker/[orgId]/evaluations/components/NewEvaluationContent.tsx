@@ -4,7 +4,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { IconArrowLeft, IconTrash } from '@tabler/icons-react';
 import { Button, Icon, Label, Select, Spinner, Tag, Text, TextField } from 'opub-ui';
-import { getEvaluatorLabel } from '@/features/dashboard/utils/evaluation';
+import { FAILED_RUN_FIELDS } from '@/features/dashboard/api/evaluation-queries';
+import EarlierRuns from '@/features/dashboard/components/EarlierRuns';
+import EvaluationFailedBanner from '@/features/dashboard/components/EvaluationFailedBanner';
+import type { FailedRun } from '@/features/dashboard/types/audit';
+import { describeFailedRun, getEvaluatorLabel } from '@/features/dashboard/utils/evaluation';
 import { usePromptSelection } from '@/features/prompt-selection/hooks/use-prompt-selection';
 import { useAppSession } from '@/hooks/use-app-session';
 import { useGraphQL } from '@/lib/graphql-client';
@@ -129,6 +133,7 @@ const GET_AUDIT_QUERY = `
       configuration
       createdAt
       completedAt
+      failedRuns { ${FAILED_RUN_FIELDS} }
     }
   }
 `;
@@ -510,6 +515,8 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
   const [testInputMode, setTestInputMode] = useState<'paste' | 'upload'>('paste');
   const [testSourceMode, setTestSourceMode] = useState<'library' | 'custom'>('library');
   const [evaluationStatus, setEvaluationStatus] = useState<string>(EVALUATION_STATUS.DRAFT);
+  // Why it is a draft again, when it was opened from a failed evaluation
+  const [failedRuns, setFailedRuns] = useState<FailedRun[]>([]);
   const [evaluationCreatedAt, setEvaluationCreatedAt] = useState<string | null>(null);
 
   // Backend audit run state
@@ -583,6 +590,17 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
       Object.values(selectedModules).some(Boolean)
     );
 
+  // A saved draft with typed prompts and no libraries opens on the typed prompts. Once only, when both
+  // are known: after that the person decides
+  const isChoiceReady = promptSelection.loadState === 'ready';
+  const hasNoLibraries = promptSelection.libraryIds.length === 0;
+  const isSourceSetRef = useRef(!urlAuditId);
+  useEffect(() => {
+    if (isSourceSetRef.current || !isDraftOpen || !isChoiceReady) return;
+    isSourceSetRef.current = true;
+    if (hasNoLibraries && pastedTestCases.trim()) setTestSourceMode('custom');
+  }, [isDraftOpen, isChoiceReady, hasNoLibraries, pastedTestCases]);
+
   // Fetch audit details when auditId is in URL
   useEffect(() => {
     const fetchAuditDetails = async () => {
@@ -610,6 +628,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
             configuration: any;
             createdAt?: string | null;
             completedAt?: string | null;
+            failedRuns?: FailedRun[];
           } | null;
         }>(GET_AUDIT_QUERY, { auditId: urlAuditId }, { organization: orgId });
 
@@ -617,6 +636,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
         let isWhole = Boolean(audit);
         if (audit) {
           setEvaluationStatus(audit.status || EVALUATION_STATUS.DRAFT);
+          setFailedRuns(audit.failedRuns ?? []);
           setEvaluationCreatedAt(
             audit.createdAt
               ? new Date(audit.createdAt).toLocaleString(undefined, {
@@ -1912,6 +1932,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
   };
 
   const statusColors = getEvaluationStatusColor(evaluationStatus);
+  const lastFailure = failedRuns[failedRuns.length - 1];
 
   const TERMINAL_STATUSES: string[] = [
     EVALUATION_STATUS.COMPLETED,
@@ -2078,6 +2099,11 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
             </Button>
           </div>
         </div>
+
+        {lastFailure && (
+          <EvaluationFailedBanner failedRun={lastFailure} title={describeFailedRun(lastFailure)} />
+        )}
+        <EarlierRuns runs={failedRuns.slice(0, -1)} />
 
         {!(urlAuditId && isLoadingAuditDetails) && (
           <>

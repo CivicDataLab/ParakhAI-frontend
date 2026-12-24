@@ -4,6 +4,9 @@ export {
   SUBMIT_AUDIT_REVIEW_MUTATION,
 } from '@/features/ai-maker/api/bulk-evaluation-queries';
 
+/** A failed run as every page shows it (type: FailedRun). */
+export const FAILED_RUN_FIELDS = 'runNumber why whatToDo answersSaved failedAt';
+
 export const GET_AUDIT_QUERY = `
   query GetAudit($auditId: ID!) {
     audit(auditId: $auditId) {
@@ -26,7 +29,7 @@ export const GET_AUDIT_QUERY = `
       failedTests
       skippedTests
       errorMessage
-      errorDetails
+      failedRuns { ${FAILED_RUN_FIELDS} }
       createdAt
       startedAt
       completedAt
@@ -85,6 +88,15 @@ export const UPDATE_AUDIT_MUTATION = `
         testDatasetIds
         configuration
       }
+    }
+  }
+`;
+
+export const REOPEN_FAILED_AUDIT_MUTATION = `
+  mutation ReopenFailedAudit($auditId: ID!) {
+    reopenFailedAudit(auditId: $auditId) {
+      success
+      message
     }
   }
 `;

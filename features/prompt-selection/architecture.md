@@ -60,8 +60,9 @@ n/a — the backend stores it. Nothing is kept in the browser's storage.
 - **The saved choice didn't load:** a message with "Try again"; the libraries can't be ticked and Run is off. An
   empty answer counts as a failed load, because saving over it would wipe the person's picks.
 - **A save fails:** the reason with "Try again", the choice stays on the page, and Back stays on the page too.
-- **The evaluation itself is still opening, or didn't open in full** (or its checks didn't load): the page says so and never saves over
-  the draft, on Back or otherwise. It used to replace the stored settings with a blank or default page.
+- **The evaluation itself is still opening, or didn't open in full** (or its checks didn't load): the page says
+  so and never saves over the draft, on Back or otherwise. It used to replace the stored settings with a blank or
+  default page.
 - **Two tabs:** the last save wins.
 
 ### Load & cost
@@ -101,7 +102,8 @@ Shows what each library will run, and lets a person pick, edit and drop prompts.
 5. "Use the first prompts instead", removing a library, or unticking it asks before dropping picks. Unpicking a
    prompt someone reworded asks too.
 6. Run is off while the choice can't run, with the reason in words. A library nothing was picked from must have
-   loaded, because a run fails for good on one that is gone; a library with picks runs from its picks.
+   loaded, because a run fails on one that is gone; a library with picks runs from its picks.
+7. A saved draft with typed prompts and no libraries opens on the typed prompts, not on an empty list of libraries.
 
 The tables' columns never change while they are on screen: the cells read what changes from a context. A changed
 column makes the table replace its cells, and someone using the keyboard would lose their place at every tick.

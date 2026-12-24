@@ -388,6 +388,33 @@ describe('an evaluation with chosen libraries', () => {
     expect(sent('UpdateAudit')[0]).toMatchObject({ auditId: '9', name: 'Mine' });
   });
 
+  it.each([
+    { has: 'typed prompts and no libraries', libraries: [], opensOn: /Add your own prompts/ },
+    { has: 'typed prompts and a library', libraries: ['a'], opensOn: /prompt librar/i },
+  ])('opens a draft with $has on what it would run', async ({ libraries, opensOn }) => {
+    pasted = 'Typed one';
+    choice = { testDatasetIds: libraries, pickedPrompts: [] };
+    render(
+      <TooltipProvider>
+        <NewEvaluationContent orgId="org-1" />
+      </TooltipProvider>
+    );
+    await waitFor(() => expect(operations()).toContain('GetPromptChoice'));
+    await settle();
+    expect(screen.getByRole('radio', { name: opensOn })).toBeChecked();
+  });
+
+  it('says why the last run failed on a draft opened again', async () => {
+    const failed = { runNumber: 1, answersSaved: 0, failedAt: '2026-12-24T09:30:00Z' };
+    answers.GetAudit = () => ({
+      audit: { ...DRAFT(), failedRuns: [{ ...failed, why: 'Too many.', whatToDo: 'Remove 10.' }] },
+    });
+    await open();
+    expect(await screen.findByText('Too many.')).toBeInTheDocument();
+    expect(screen.getByText('Remove 10.')).toBeInTheDocument();
+    expect(screen.getByText(/^Run 1 failed on/)).toBeInTheDocument();
+  });
+
   it('blocks a run with more typed prompts than can run, with the numbers', async () => {
     pasted = Array.from({ length: 251 }, (_, n) => `Typed ${n}`).join('\n');
     await open();
