@@ -44,7 +44,8 @@ places, one of them the browser's storage, and those copies could disagree.
 
 ### Helpers
 
-- `utils/one-save-at-a-time.ts` — `saveOneAtATime(save, pauseMs, onState)`: the pause, the order and what is unsaved.
+- `lib/one-save-at-a-time.ts` — `saveOneAtATime(save, pauseMs, onState)`: the pause, the order and what is unsaved. The
+  rest of the page (name, modules, metrics) saves itself the same way, through `hooks/use-save-changes.ts`.
 - `utils/choice.ts` — keeps libraries and prompts in step: picking a prompt chooses its library, and removing the last
   one of a library stops using it.
 - `utils/picks.ts` — tick, untick, reword, a person's own prompt, `describePicks` ("First 20 prompts", "7 picked"), and
@@ -152,7 +153,8 @@ Shows what will run, how much more fits and what each check gets, and lets a per
 
 ### Flow (English)
 
-1. Each chosen library has a line saying what was picked: "First 20 prompts", or "7 picked, 1 edited".
+1. A yellow box says how many prompts fit with the chosen modules, above the libraries (user, 2026-12-24).
+   Each chosen library has a line saying what was picked: "First 20 prompts", or "7 picked, 1 edited".
 2. "Choose prompts" opens the box: every column of the library, a search in all of them or one, a filter on each column
    that has more than one value, 25 rows a page (up to a hundred), and a tick per prompt or for the page.
 3. "Take" selects the first, last or random so many at once, 20 unless changed. It adds to what is selected, picks only
@@ -176,6 +178,7 @@ column makes the table replace its cells, and someone using the keyboard would l
   values is filtered by choosing among them, others by words.
 - `utils/selected-prompts-csv.ts`, `utils/save-as-file.ts` — the download. A cell a spreadsheet would run as a formula
   starts with an apostrophe.
+- `components/PromptLimit.tsx` — the yellow box.
 - `components/SelectionSummary.tsx` — the counts, on the page and in the box.
 - `components/PromptForms.tsx` — writing and rewording a prompt.
 - `components/LibraryBox.tsx` — the tick box in the page's table of libraries, and the context it reads.
@@ -212,6 +215,9 @@ No contract change.
   the `data-prompt-picker` attribute.
 - A column filter opens outside the window: it needs its own place in front of it (`styles/globals.css`), and
   `LibraryPromptsTable` lets its list scroll, which the window would stop.
+- An open filter doesn't close when another filter's button is pressed, because that button keeps its click to itself.
+  `LibraryPromptsTable` moves the keyboard's place to the button, which closes it.
+- The table's bar of page buttons shrinks, and gets a scrollbar, unless it is told not to.
 - The arrows of a number field are buttons that would submit a form, so `TakePrompts` isn't one.
 - A filter's chosen values come back joined by commas, so they are sent as places in the list.
 
@@ -243,6 +249,9 @@ For a maker, and again for an evaluator opening an accepted assignment; at deskt
 - [ ] The box: only the rows scroll; the search, the page buttons, the counts and Done stay in sight, also in a low window.
 - [ ] A library with many columns scrolls sideways, with the headings and the tick boxes staying put.
 - [ ] A column's filter opens in front of the box, its list scrolls with the wheel, and the chosen filter shows above the table.
+- [ ] Opening a second filter closes the first at once; the bar with the page buttons has no scrollbar of its own.
+- [ ] The yellow box above the chosen libraries; its number follows the chosen modules.
+- [ ] Change a module or metric, wait a second and reload: the change is still there.
 - [ ] A search or filter that finds nothing still shows the headings and the filters.
 - [ ] Take first, last and random; a number too high turns the field red and Select off.
 - [ ] At the limit: boxes off, the reason shown, "Clear this library's …" frees places.

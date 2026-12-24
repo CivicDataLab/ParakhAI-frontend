@@ -12,6 +12,22 @@ const answer = (changes = {}) => ({
 });
 
 describe('a library as the browser holds it', () => {
+  it('marks another column that has the name of the one that runs', () => {
+    const { columns, rows } = toLibraryTable({
+      status: 'OK',
+      columns: ['Prompt', 'Language', 'test_input'],
+      promptColumn: 'test_input',
+      expectedOutputColumn: null,
+      hasMore: false,
+      items: [{ rowKey: 'key', values: ['In English', 'Bengali', 'In Bengali'] }],
+    });
+    expect(columns).toEqual(['Prompt', 'Prompt (not used)', 'Language']);
+    expect(rows[0]).toMatchObject({
+      testInput: 'In Bengali',
+      values: ['In Bengali', 'In English', 'Bengali'],
+    });
+  });
+
   it('puts the prompt and its answer first, then every other column in its own order', () => {
     expect(toLibraryTable(answer())).toEqual({
       status: 'OK',

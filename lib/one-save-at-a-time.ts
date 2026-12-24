@@ -1,4 +1,5 @@
-import type { SaveState } from '../types/prompt-selection';
+/** How what the page shows stands against what is stored. */
+export type SaveState = 'saved' | 'unsaved' | 'saving' | 'failed';
 
 /**
  * Saves a state that keeps changing, without ever having two saves on their way.

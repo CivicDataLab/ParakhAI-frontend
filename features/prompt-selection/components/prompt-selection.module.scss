@@ -75,6 +75,23 @@
   margin-top: 16px;
 }
 
+/* The same yellow box as before, now above the chosen libraries */
+.limit {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px;
+  background-color: #fff9ed;
+  border: 1px solid #ee9d2b;
+  border-radius: 8px;
+}
+
+.limitIcon {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: #ad5700;
+}
+
 .headerButtons {
   display: flex;
   flex-wrap: wrap;
@@ -169,6 +186,11 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+}
+
+/* The page buttons keep their full height, or they get a scrollbar of their own */
+.libraryTable > :global(.opub-DataTable) > div:last-child:not(:first-child) {
+  flex: 0 0 auto;
 }
 
 /* The headings and the boxes stay in sight while the rows scroll under them */

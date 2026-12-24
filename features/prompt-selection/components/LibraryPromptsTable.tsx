@@ -57,10 +57,18 @@ export function LibraryPromptsTable(props: LibraryPromptsTableProps) {
     if (!frame.current?.contains(event.target as Node)) event.stopPropagation();
   };
 
+  // A filter closes when the keyboard's place leaves it, but not when another filter's button is pressed:
+  // that button keeps its click to itself. So its press moves the place there at once
+  const closeOtherFilter = (event: React.PointerEvent) => {
+    const button = (event.target as Element).closest('button[aria-haspopup="dialog"]');
+    if (button instanceof HTMLElement) button.focus({ preventScroll: true });
+  };
+
   return (
     <div
       ref={frame}
       className={styles.libraryTable}
+      onPointerDown={closeOtherFilter}
       onWheel={letFilterScroll}
       onTouchMove={letFilterScroll}
     >

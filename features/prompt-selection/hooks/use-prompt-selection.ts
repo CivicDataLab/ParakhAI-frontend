@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useGraphQL } from '@/lib/graphql-client';
+import { saveOneAtATime, type SaveState } from '@/lib/one-save-at-a-time';
 import { GET_PROMPT_CHOICE, SAVE_PROMPT_CHOICE } from '../api/prompt-selection-queries';
 import type {
   LibraryRow,
@@ -10,10 +11,8 @@ import type {
   PickMethod,
   PromptChoice,
   PromptWords,
-  SaveState,
 } from '../types/prompt-selection';
 import { addLibrary, addPicks, removeLibrary, removePicks } from '../utils/choice';
-import { saveOneAtATime } from '../utils/one-save-at-a-time';
 import { editPick, makeOwnPrompt, picksInUse } from '../utils/picks';
 import { readTypedPrompts } from '../utils/typed-prompts';
 

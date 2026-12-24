@@ -9,6 +9,7 @@ import { mayDropLibrary } from '@/features/prompt-selection/components/ask-first
 import { ChosenLibraries } from '@/features/prompt-selection/components/ChosenLibraries';
 import { LibraryBox, LibraryTicksContext } from '@/features/prompt-selection/components/LibraryBox';
 import { Problem } from '@/features/prompt-selection/components/Problem';
+import { PromptLimit } from '@/features/prompt-selection/components/PromptLimit';
 import { SelectedPrompts } from '@/features/prompt-selection/components/SelectedPrompts';
 import type { PromptSelection } from '@/features/prompt-selection/hooks/use-prompt-selection';
 import { chosenChecks } from '@/features/prompt-selection/utils/check-needs';
@@ -377,6 +378,7 @@ const TestCases: React.FC<TestCasesProps> = ({
       )}
       {isReady && (
         <>
+          <PromptLimit limit={maxInputPrompts} />
           <ChosenLibraries
             orgId={orgId}
             selection={promptSelection}

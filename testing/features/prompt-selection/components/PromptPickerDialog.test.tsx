@@ -1,4 +1,5 @@
 import React from 'react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PromptPickerDialog } from '@/features/prompt-selection/components/PromptPickerDialog';
 import type { PickedPrompt } from '@/features/prompt-selection/types/prompt-selection';
@@ -139,6 +140,21 @@ describe('the box to choose prompts of a library', () => {
     expect(screen.getByRole('dialog', { name: /Farming/ })).not.toContainElement(choice);
     // False would mean the turn of the wheel was cancelled
     expect(fireEvent.wheel(choice, { deltaY: 40 })).toBe(true);
+  });
+
+  it('closes a filter as soon as another one is opened', async () => {
+    const user = userEvent.setup();
+    render(<Picker />);
+    await box(1);
+    await user.click(button('Filter Topic'));
+    await screen.findByRole('checkbox', { name: 'Wheat' });
+    await user.click(button('Filter S.No.'));
+    expect(await screen.findByPlaceholderText('Contains…')).toBeVisible();
+    expect(screen.queryByRole('checkbox', { name: 'Wheat' })).toBeNull();
+
+    // Its own button still closes it
+    await user.click(button('Filter S.No.'));
+    await waitFor(() => expect(screen.queryByPlaceholderText('Contains…')).toBeNull());
   });
 
   it('selects the first 20, or the last or random ones', async () => {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { saveOneAtATime } from '@/features/prompt-selection/utils/one-save-at-a-time';
+import { saveOneAtATime } from '@/lib/one-save-at-a-time';
 
 const WAIT = 3000;
 

@@ -69,9 +69,6 @@ export function SelectedPrompts(props: SelectedPromptsProps) {
       </div>
 
       <SelectionSummary picks={picks} limit={limit} checks={checks} />
-      <Text as="p" variant="bodySm" color="subdued">
-        The more checks you choose, the fewer prompts can run.
-      </Text>
 
       {saveState === 'failed' && (
         <Problem onRetry={() => void selection.flush()}>{selection.saveError}</Problem>

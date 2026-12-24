@@ -432,6 +432,102 @@ describe('an evaluation with chosen libraries', () => {
     expect(sent('UpdateAudit')[0]).toMatchObject({ auditId: '9', name: 'Mine' });
   });
 
+  describe('saving the modules and metrics', () => {
+    const MODULES = ['SAFETY', 'FAIRNESS'].map((name) => ({
+      name,
+      displayName: name === 'SAFETY' ? 'Safety' : 'Fairness',
+      metrics: [{ name: `${name}_CHECK`, displayName: `${name} check`, mandatoryInputs: [] }],
+    }));
+    const moduleBox = async (name: string) => {
+      const label = (await screen.findAllByText(name)).map((text) => text.closest('label'));
+      const box = label.find(Boolean)?.querySelector('input[type="checkbox"]');
+      if (!box) throw new Error(`No box for ${name}`);
+      return box;
+    };
+    const pause = () => act(async () => void (await new Promise((done) => setTimeout(done, 1000))));
+
+    beforeEach(() => {
+      answers.MetricsByModelType = () => ({ metricsByModelType: MODULES });
+      const draft = { ...DRAFT(), modules: ['SAFETY'], metrics: ['SAFETY_CHECK'] };
+      answers.GetAudit = () => ({ audit: draft });
+    });
+
+    it('saves them a moment after they change, without leaving the page', async () => {
+      await open();
+      fireEvent.click(await moduleBox('Fairness'));
+      await waitFor(() => expect(sent('UpdateAudit')).toHaveLength(1), { timeout: 3000 });
+      expect(sent('UpdateAudit')[0]).toMatchObject({
+        auditId: '7',
+        modules: ['SAFETY', 'FAIRNESS'],
+        metrics: ['SAFETY_CHECK', 'FAIRNESS_CHECK'],
+      });
+    });
+
+    it('saves them when the page is left by a link before that moment', async () => {
+      const { unmount } = await open();
+      fireEvent.click(await moduleBox('Fairness'));
+      await settle();
+      unmount();
+      await settle();
+      expect(sent('UpdateAudit')).toHaveLength(1);
+      expect(sent('UpdateAudit')[0].modules).toEqual(['SAFETY', 'FAIRNESS']);
+    });
+
+    it.each(['TEXT_GENERATION', 'TRANSLATION'])(
+      'shows what was saved for a %s model, and saves nothing just by opening it',
+      async (modelType) => {
+        const draft = { ...DRAFT(), modules: ['SAFETY'], metrics: ['SAFETY_CHECK'] };
+        draft.modelSnapshot = { ...draft.modelSnapshot, modelType } as never;
+        answers.GetAudit = () => ({ audit: draft });
+        await open();
+        await pause();
+        expect(await moduleBox('Safety')).toBeChecked();
+        expect(await moduleBox('Fairness')).not.toBeChecked();
+        expect(sent('UpdateAudit')).toEqual([]);
+      }
+    );
+
+    it('saves the ones a new evaluation starts with', async () => {
+      searchParams = new URLSearchParams({
+        modelId: 'model-1',
+        versionId: '1',
+        name: 'Mine',
+        evaluationMode: 'BULK',
+        auditScope: 'AGRICULTURE',
+      });
+      answers.GetAIModel = () => ({
+        aiModel: { id: 'model-1', name: 'M', displayName: 'M', modelType: 'TEXT_GENERATION' },
+      });
+      answers.CreateBlankAudit = () => ({
+        createBlankAudit: { success: true, message: 'ok', audit: { id: '9' } },
+      });
+      render(
+        <TooltipProvider>
+          <NewEvaluationContent orgId="org-1" />
+        </TooltipProvider>
+      );
+      expect(await moduleBox('Fairness')).toBeChecked();
+      await waitFor(
+        () =>
+          expect(sent('UpdateAudit').at(-1)).toMatchObject({
+            auditId: '9',
+            modules: ['SAFETY', 'FAIRNESS'],
+          }),
+        { timeout: 3000 }
+      );
+    });
+  });
+
+  it('says how many prompts fit, above the chosen libraries', async () => {
+    await open();
+    const limit = await screen.findByText(
+      'Maximum test cases for your current selection: 250 input prompts'
+    );
+    const libraries = screen.getByRole('heading', { name: 'Chosen libraries' });
+    expect(limit.compareDocumentPosition(libraries)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.queryByText(/The more checks you choose/)).toBeNull();
+  });
+
   it('says why the last run failed on a draft opened again', async () => {
     const failed = { runNumber: 1, answersSaved: 0, failedAt: '2026-12-24T09:30:00Z' };
     answers.GetAudit = () => ({

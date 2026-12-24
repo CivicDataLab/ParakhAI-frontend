@@ -11,6 +11,7 @@ import type { FailedRun } from '@/features/dashboard/types/audit';
 import { describeFailedRun, getEvaluatorLabel } from '@/features/dashboard/utils/evaluation';
 import { usePromptSelection } from '@/features/prompt-selection/hooks/use-prompt-selection';
 import { useAppSession } from '@/hooks/use-app-session';
+import { useSaveChanges } from '@/hooks/use-save-changes';
 import { useGraphQL } from '@/lib/graphql-client';
 import { getEvaluationStatusColor } from '@/utils/status-colors';
 import {
@@ -285,9 +286,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
   const [currentAuditId, setCurrentAuditId] = useState<string | null>(urlAuditId);
   const [isCreatingAudit, setIsCreatingAudit] = useState(false);
   const [isSavingDraftBeforeExit, setIsSavingDraftBeforeExit] = useState(false);
-  // Start as true when auditId is present so the "Initialize snapshot" effect
-  // waits for the real values before capturing a baseline, preventing a false
-  // "unsaved changes" signal that would trigger an immediate UpdateAudit.
+  // Starts as true when there is a draft to open, so its real values are taken as what is stored
   const [isLoadingAuditDetails, setIsLoadingAuditDetails] = useState(!!urlAuditId);
 
   // AI Models state
@@ -524,10 +523,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
     auditTime: string | null;
     durationSeconds: number | null;
   } | null>(null);
-  const lastSavedDraftSnapshotRef = useRef<string>('');
-  const hasUnsavedDraftChangesRef = useRef(false);
   const isNavigatingAwayRef = useRef(false);
-  const hasInitializedSavedSnapshotRef = useRef(false);
   const hasTriggeredLeaveAutosaveRef = useRef(false);
   const hasAutoCreatedDraftRef = useRef(false);
   // Tracks which auditId we've already fetched details for, preventing re-fetches
@@ -536,7 +532,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
   // Whether this page shows everything the draft has stored. Until it does, or if it never does
   // (its checks can fail to load on their own), saving the page would wipe what is stored
   const [isDraftOpen, setIsDraftOpen] = useState(!urlAuditId);
-  const persistOverviewTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const getDraftSnapshot = () => {
     const selectedModuleNames = Object.entries(selectedModules)
@@ -997,9 +992,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
         return false;
       }
 
-      lastSavedDraftSnapshotRef.current = getDraftSnapshot();
-      hasUnsavedDraftChangesRef.current = false;
-      hasInitializedSavedSnapshotRef.current = true;
       return true;
     } catch (error: any) {
       setAuditError(error.message || 'Error updating evaluation.');
@@ -1007,36 +999,13 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
     }
   };
 
-  // Persist overview fields while configuring a draft
-  useEffect(() => {
-    if (!currentAuditId || isCreatingAudit || isLoadingAuditDetails) return;
-    if (!auditScope && !auditObjective && !modeOfEvaluation) return;
-
-    if (persistOverviewTimeoutRef.current) {
-      clearTimeout(persistOverviewTimeoutRef.current);
-    }
-
-    persistOverviewTimeoutRef.current = setTimeout(() => {
-      if (!hasUnsavedDraftChangesRef.current) return;
-      void updateAuditConfig(currentAuditId);
-    }, 700);
-
-    return () => {
-      if (persistOverviewTimeoutRef.current) {
-        clearTimeout(persistOverviewTimeoutRef.current);
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    currentAuditId,
-    auditScope,
-    auditObjective,
-    modeOfEvaluation,
-    auditName,
-    auditType,
-    isCreatingAudit,
-    isLoadingAuditDetails,
-  ]);
+  // Everything on the page but the prompts, which have their own save, saves itself after each change
+  const canSaveDraft = isDraftOpen && !isLoadingAuditDetails && !isCreatingAudit;
+  const draftSaver = useSaveChanges({
+    id: canSaveDraft ? currentAuditId : null,
+    page: getDraftSnapshot(),
+    save: updateAuditConfig,
+  });
 
   // Create draft immediately when arriving from the start-evaluation modal
   useEffect(() => {
@@ -1059,7 +1028,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
       hasAutoCreatedDraftRef.current = true;
       const auditId = await createBlankAudit(selectedModelId, selectedVersionId);
       if (auditId) {
-        await updateAuditConfig(auditId);
+        await draftSaver.saveNow(auditId);
       } else {
         hasAutoCreatedDraftRef.current = false;
       }
@@ -1146,8 +1115,10 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
     }
     lastModelTypeRef.current = modelType;
 
-    // Prevent duplicate calls - check multiple conditions
+    // Prevent duplicate calls - check multiple conditions. A saved draft brings its own modules:
+    // loading them here as well would tick every one of them over what was saved
     if (
+      !isDraftOpen ||
       !isAuthenticated ||
       isSessionLoading ||
       modulesFetchedRef.current ||
@@ -1597,36 +1568,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
   };
 
   useEffect(() => {
-    const snapshot = getDraftSnapshot();
-    hasUnsavedDraftChangesRef.current =
-      lastSavedDraftSnapshotRef.current !== '' && snapshot !== lastSavedDraftSnapshotRef.current;
-  }, [
-    currentAuditId,
-    auditName,
-    auditType,
-    selectedModelId,
-    selectedVersionId,
-    auditorName,
-    organisationName,
-    auditObjective,
-    modeOfEvaluation,
-    auditScope,
-    selectedModules,
-    selectedMetrics,
-  ]);
-
-  useEffect(() => {
-    if (isLoadingAuditDetails) return;
-    if (hasInitializedSavedSnapshotRef.current) return;
-
-    if (urlAuditId || currentAuditId) {
-      lastSavedDraftSnapshotRef.current = getDraftSnapshot();
-      hasUnsavedDraftChangesRef.current = false;
-      hasInitializedSavedSnapshotRef.current = true;
-    }
-  }, [isLoadingAuditDetails, urlAuditId, currentAuditId]);
-
-  useEffect(() => {
     hasTriggeredLeaveAutosaveRef.current = false;
   }, [
     currentAuditId,
@@ -1648,7 +1589,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
       if (isNavigatingAwayRef.current) return;
       if (hasTriggeredLeaveAutosaveRef.current) return;
       if (!hasDraftProgress()) return;
-      if (!hasUnsavedDraftChangesRef.current && currentAuditId) return;
+      if (!draftSaver.hasUnsaved() && currentAuditId) return;
 
       hasTriggeredLeaveAutosaveRef.current = true;
       void saveDraftProgress();
@@ -1695,7 +1636,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
 
     // Update audit with current configuration (pass auditId directly to handle async state)
     if (auditId) {
-      const updated = await updateAuditConfig(auditId);
+      const updated = await draftSaver.saveNow(auditId);
       if (!updated) {
         return; // Error already set
       }
@@ -1722,7 +1663,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
       }
 
       if (auditId) {
-        const updated = !isDraftOpen || (await updateAuditConfig(auditId));
+        const updated = !isDraftOpen || (await draftSaver.saveNow(auditId));
         if (!updated) {
           return false;
         }
@@ -1787,7 +1728,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
     setIsRequestingAudit(true);
 
     try {
-      const updated = await updateAuditConfig(auditId);
+      const updated = await draftSaver.saveNow(auditId);
       if (!updated) {
         return false;
       }

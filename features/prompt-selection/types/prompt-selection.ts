@@ -44,5 +44,3 @@ export type PromptChoice = {
 
 /** A chosen check, and the columns it can't do without besides the prompt. */
 export type Check = { name: string; label: string; needs: string[] };
-
-export type SaveState = 'saved' | 'unsaved' | 'saving' | 'failed';
