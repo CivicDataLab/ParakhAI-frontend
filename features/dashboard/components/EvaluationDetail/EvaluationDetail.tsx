@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Button, Spinner, Text } from 'opub-ui';
 import AuditResultsList from '@/features/dashboard/components/AuditResultsList';
+import EarlierRuns from '@/features/dashboard/components/EarlierRuns';
 import EvaluationFailedBanner from '@/features/dashboard/components/EvaluationFailedBanner';
 import EvaluationProgressSection from '@/features/dashboard/components/EvaluationProgressSection';
 import EvaluationSummaryCard from '@/features/dashboard/components/EvaluationSummaryCard';
@@ -11,6 +12,7 @@ import type { EvaluationDetailProps } from '@/features/dashboard/types/audit';
 import {
   canShowEvaluationResults,
   formatModuleName,
+  getDraftHref,
   getEvaluatorLabel,
   getModeLabel,
   isAuditFailed,
@@ -20,6 +22,7 @@ import ManualEvaluationFlow from '@/app/[locale]/dashboard/ai-maker/[orgId]/eval
 import RecommendationModal from '@/app/[locale]/dashboard/ai-maker/[orgId]/evaluations/components/manual-evaluation/RecommendationModal';
 import { useOrganization } from '@/app/[locale]/dashboard/ai-maker/[orgId]/OrganizationContext';
 import { isCompletedEvaluationStatus } from '@/constants';
+import EditAndRunAgain from './EditAndRunAgain';
 import EvaluationActions from './EvaluationActions';
 import EvaluationHeader from './EvaluationHeader';
 import { useEvaluationDetail } from './hooks/use-evaluation-detail';
@@ -105,6 +108,12 @@ const EvaluationDetail = ({
     passRateColor,
   } = computed;
 
+  // The last failed run is the one shown while the evaluation stands failed; the others are history
+  const isFailed = isAuditFailed(audit.status);
+  const failedRuns = audit.failedRuns ?? [];
+  const currentFailure = isFailed ? failedRuns[failedRuns.length - 1] : undefined;
+  const earlierFailures = isFailed ? failedRuns.slice(0, -1) : failedRuns;
+
   return (
     <>
       <EvaluationHeader
@@ -152,28 +161,24 @@ const EvaluationDetail = ({
         />
       )}
 
-      {isAuditFailed(audit.status) && (
-        <EvaluationFailedBanner
-          errorDetails={audit.errorDetails}
-          errorMessage={audit.errorMessage}
-        />
-      )}
+      {isFailed && <EvaluationFailedBanner failedRun={currentFailure} />}
+
+      <EarlierRuns runs={earlierFailures} />
 
       {isRunning && <EvaluationProgressSection progressPercent={progressPercent} step={runStep} />}
 
-      {(isCompletedEvaluationStatus(audit.status) || audit.completedAt) &&
-        !isAuditFailed(audit.status) && (
-          <div className="mb-8">
-            <Text variant="headingMd" fontWeight="bold" className="mb-4 block">
-              Evaluator&apos;s Recommendations
+      {(isCompletedEvaluationStatus(audit.status) || audit.completedAt) && !isFailed && (
+        <div className="mb-8">
+          <Text variant="headingMd" fontWeight="bold" className="mb-4 block">
+            Evaluator&apos;s Recommendations
+          </Text>
+          <div className="manual-eval-input-panel bg-white p-6">
+            <Text variant="bodyMd" className="text-gray-800 whitespace-pre-wrap">
+              {evaluatorRecommendation || 'No recommendations provided.'}
             </Text>
-            <div className="manual-eval-input-panel bg-white p-6">
-              <Text variant="bodyMd" className="text-gray-800 whitespace-pre-wrap">
-                {evaluatorRecommendation || 'No recommendations provided.'}
-              </Text>
-            </div>
           </div>
-        )}
+        </div>
+      )}
 
       {canShowEvaluationResults(audit, isPlaygroundEvaluation) && (
         <EvaluationSummaryCard
@@ -199,7 +204,16 @@ const EvaluationDetail = ({
         />
       )}
 
-      {!isAuditFailed(audit.status) && !isPlaygroundInProgress && (
+      {isFailed && !isPlaygroundEvaluation && (
+        <EditAndRunAgain
+          auditId={evaluationId}
+          orgId={orgId}
+          draftHref={getDraftHref(backLink, audit, Boolean(orgId))}
+          answersSaved={currentFailure?.answersSaved ?? 0}
+        />
+      )}
+
+      {!isFailed && !isPlaygroundInProgress && (
         <>
           <EvaluationActions
             showDownloadActions={showDownloadActions}

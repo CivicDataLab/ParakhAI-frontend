@@ -6,13 +6,13 @@ import { Button, Icon, Menu, Text } from 'opub-ui';
 
 // Shared size/shape so the action buttons line up in one row.
 // Tailwind preflight is off in this project, so borders need an explicit `border-solid`.
-const ACTION_BUTTON =
+export const ACTION_BUTTON =
   'min-h-[48px] px-6 py-3 rounded-[8px] !font-bold !text-base [&_svg]:shrink-0 disabled:!opacity-60 disabled:!cursor-not-allowed';
 // The `!` overrides beat opub-ui's button styles. Icons need `stroke` overridden, not `color`:
 // opub-ui's Icon passes `color="var(--icon-default)"` to the tabler icon, which writes it into
 // the SVG's stroke attribute (grey), and CSS `stroke` beats that attribute.
 // Primary: filled purple, for the main action (Download / Submit).
-const PRIMARY_BUTTON =
+export const PRIMARY_BUTTON =
   '!bg-primaryPurple2 hover:!bg-[#3a1a99] !border !border-solid !border-primaryPurple2 !text-white [&_*]:!text-white [&_svg]:![stroke:#ffffff]';
 // Ghost (Back to List): no background or border, regular weight, light fill on hover.
 // Same height and padding as ACTION_BUTTON so it lines up with the Download button.

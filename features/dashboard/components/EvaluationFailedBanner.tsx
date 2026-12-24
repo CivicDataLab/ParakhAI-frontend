@@ -1,52 +1,40 @@
-"use client";
+'use client';
 
-import { formatAuditErrorDetails } from "@/features/dashboard/utils/evaluation";
-import { Text } from "opub-ui";
+import { Text } from 'opub-ui';
+import type { FailedRun } from '@/features/dashboard/types/audit';
 
 type EvaluationFailedBannerProps = {
-  errorDetails: unknown;
-  errorMessage: string | null;
+  failedRun?: FailedRun;
+  title?: string;
 };
 
+const Part = ({ heading, children }: { heading: string; children: string }) => (
+  <>
+    <Text variant="bodyMd" fontWeight="semibold" className="text-gray-900 mb-1 block">
+      {heading}
+    </Text>
+    <Text variant="bodyMd" className="text-gray-900 mb-4 block whitespace-pre-wrap">
+      {children}
+    </Text>
+  </>
+);
+
+/** Why a run failed and what the person can do about it, both worded by the backend. */
 const EvaluationFailedBanner = ({
-  errorDetails,
-  errorMessage,
-}: EvaluationFailedBannerProps) => {
-  const errorText =
-    formatAuditErrorDetails({ errorDetails, errorMessage }) ||
-    "No additional details available.";
-
-  return (
-    <div className="mb-8 mt-6">
-      <Text
-        variant="bodyMd"
-        fontWeight="bold"
-        className="mb-3 block text-[#DC2626]"
-      >
-        Evaluation failed
-      </Text>
-      <Text variant="bodyMd" className="mb-3 block text-gray-900">
-        None of the test cases returned a response from the model.
-      </Text>
-      <Text variant="bodyMd" className="mb-4 block text-gray-900">
-        This may be caused by a temporary connectivity issue, server outage, or
-        model unavailability. Please try a new evaluation after some time.
-      </Text>
-      <Text
-        variant="bodyMd"
-        fontWeight="semibold"
-        className="mb-1 block text-gray-900"
-      >
-        Error details:
-      </Text>
-      <Text
-        variant="bodyMd"
-        className="block whitespace-pre-wrap text-gray-500"
-      >
-        {errorText}
-      </Text>
-    </div>
-  );
-};
+  failedRun,
+  title = 'Evaluation failed',
+}: EvaluationFailedBannerProps) => (
+  <div className="mb-8 mt-6">
+    <Text variant="bodyMd" fontWeight="bold" className="mb-3 block text-[#DC2626]">
+      {title}
+    </Text>
+    {failedRun && (
+      <>
+        <Part heading="What went wrong">{failedRun.why}</Part>
+        <Part heading="What you can do">{failedRun.whatToDo}</Part>
+      </>
+    )}
+  </div>
+);
 
 export default EvaluationFailedBanner;
