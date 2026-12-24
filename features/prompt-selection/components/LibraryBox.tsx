@@ -1,11 +1,14 @@
 'use client';
 
 import React, { createContext, useContext } from 'react';
-import type { Library } from '../utils/library-files';
+import type { Library } from '../utils/library';
 
 type LibraryTicks = {
   chosenIds: string[];
+  /** The saved choice isn't known yet */
   isLocked: boolean;
+  /** No more prompts fit, so no more libraries do */
+  isFull: boolean;
   onToggle: (library: Library) => void;
 };
 
@@ -17,18 +20,20 @@ type LibraryTicks = {
 export const LibraryTicksContext = createContext<LibraryTicks>({
   chosenIds: [],
   isLocked: true,
+  isFull: false,
   onToggle: () => {},
 });
 
 /** The box that adds a prompt library to the evaluation, or takes it out. */
 export function LibraryBox({ library }: { library: Library }) {
-  const { chosenIds, isLocked, onToggle } = useContext(LibraryTicksContext);
+  const { chosenIds, isLocked, isFull, onToggle } = useContext(LibraryTicksContext);
+  const isChosen = chosenIds.includes(library.id);
   return (
     <input
       type="checkbox"
       name="promptLibrary"
-      checked={chosenIds.includes(library.id)}
-      disabled={isLocked}
+      checked={isChosen}
+      disabled={isLocked || (isFull && !isChosen)}
       aria-label={`Select ${library.title}`}
       onChange={() => onToggle(library)}
       onClick={(event) => event.stopPropagation()}

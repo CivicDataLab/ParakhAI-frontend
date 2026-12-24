@@ -3,7 +3,7 @@
 import { useCallback } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useGraphQL } from '@/lib/graphql-client';
-import { toLibrary, type Library, type RawLibrary } from '../utils/library-files';
+import { toLibrary, type Library, type RawLibrary } from '../utils/library';
 import { GET_LIBRARY } from './prompt-selection-queries';
 
 export type ChosenLibrary = {

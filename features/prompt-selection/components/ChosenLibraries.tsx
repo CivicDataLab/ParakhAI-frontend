@@ -1,179 +1,114 @@
 'use client';
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Button, Spinner, Text } from 'opub-ui';
-import type { SelectOption } from '@/app/[locale]/dashboard/ai-maker/[orgId]/evaluations/components/types';
 import type { ChosenLibrary } from '../api/use-chosen-libraries';
+import { useFirstPrompts, type FirstPrompts } from '../hooks/use-first-prompts';
 import type { PromptSelection } from '../hooks/use-prompt-selection';
-import type { LibraryRow, NeededColumns, PickedPrompt } from '../types/prompt-selection';
-import { canPickFrom, hasNoPrompts, missingColumns, promptCount } from '../utils/library-files';
-import { columnLabel, describeLibraryRun } from '../utils/picks';
-import { PickedPromptsTable } from './PickedPromptsTable';
+import type { Check, LibraryRow, PickedPrompt, PickMethod } from '../types/prompt-selection';
+import { describePicks } from '../utils/picks';
+import { mayDropEdits, mayDropLibrary } from './ask-first';
 import { Problem } from './Problem';
 import styles from './prompt-selection.module.scss';
 import { PromptPickerDialog } from './PromptPickerDialog';
-
-const SAVE_NOTES = { saved: 'Saved', unsaved: 'Not saved yet', saving: 'Saving…', failed: '' };
 
 type ChosenLibrariesProps = {
   orgId: string;
   selection: PromptSelection;
   libraries: ChosenLibrary[];
   limit: number;
-  needs: NeededColumns;
-  checkOptions: SelectOption[];
-  /** Why the choice can't run, in words for the person */
-  problem: string | null;
+  checks: Check[];
 };
 
 /**
- * The chosen libraries, what will run from each, and the prompts picked from them.
+ * The chosen libraries, what is picked from each, and the box to choose their prompts in.
  * Docs: ../architecture.md
  */
 export function ChosenLibraries(props: ChosenLibrariesProps) {
-  const { orgId, selection, libraries, limit, needs, checkOptions, problem } = props;
-  const { picks, tick, untick, edit } = selection;
-  const [pickingFrom, setPickingFrom] = useState<string | null>(null);
+  const { orgId, selection, libraries, limit, checks } = props;
+  const { picks, tick, untick } = selection;
 
-  // What each library will run, and its name
-  const runs = describeLibraryRun(
-    libraries.map(({ id, library }) => ({ id, promptCount: library && promptCount(library) })),
-    picks,
-    limit
-  );
-  const titles = useMemo(
-    () => Object.fromEntries(libraries.map(({ id, library }) => [id, nameOf(library)])),
-    [libraries]
-  );
+  // A library that was only ticked starts with its first prompts
+  const firstPrompts = useFirstPrompts(orgId, selection, limit);
 
-  const picking = libraries.find(({ id }) => id === pickingFrom)?.library;
+  // The library whose box is open. It is kept here, because removing its last prompt there takes the
+  // library off the list, and the box must stay open
+  const [open, setOpen] = useState<{ id: string; title: string } | null>(null);
+  const openId = open?.id;
   const onTick = useCallback(
-    (rows: LibraryRow[]) => pickingFrom && tick(pickingFrom, rows, limit),
-    [pickingFrom, tick, limit]
-  );
-  // Words someone wrote are only thrown away after asking
-  const askAndUntick = useCallback(
-    (libraryId: string, rowKeys: string[]) => {
-      const reworded = picks.filter(
-        (pick) => pick.edited && pick.datasetId === libraryId && rowKeys.includes(pick.rowKey)
-      );
-      if (mayDropEdits(reworded.length)) untick(libraryId, rowKeys);
-    },
-    [picks, untick]
+    (rows: LibraryRow[], method: PickMethod | null) => openId && tick(openId, rows, limit, method),
+    [openId, tick, limit]
   );
   const onUntick = useCallback(
-    (rowKeys: string[]) => pickingFrom && askAndUntick(pickingFrom, rowKeys),
-    [pickingFrom, askAndUntick]
+    (rowKeys: string[]) => {
+      const going = picks.filter((p) => p.datasetId === openId && rowKeys.includes(p.rowKey));
+      if (openId && mayDropEdits(going)) untick(openId, rowKeys);
+    },
+    [openId, picks, untick]
   );
-  const closePicker = () => {
-    setPickingFrom(null);
+  const close = () => {
+    setOpen(null);
     void selection.flush();
   };
 
-  if (selection.loadState === 'loading') return <Spinner />;
-  if (selection.loadState === 'failed') {
-    return (
-      <Problem onRetry={selection.retryLoad}>
-        The libraries and prompts saved for this evaluation couldn&apos;t be loaded.
-      </Problem>
-    );
-  }
-  const failedSave = selection.saveState === 'failed' && (
-    <Problem onRetry={() => void selection.flush()}>{selection.saveError}</Problem>
-  );
-  if (libraries.length === 0) return failedSave || null;
-
   return (
-    <section aria-labelledby="chosen-libraries">
-      <div className={styles.header}>
-        <Text as="h3" id="chosen-libraries" variant="headingMd">
-          Chosen libraries
-        </Text>
-        <Text variant="bodySm" color="subdued" role="status">
-          {SAVE_NOTES[selection.saveState]}
-        </Text>
-      </div>
-
-      <ul className={styles.libraries}>
-        {libraries.map((chosen) => (
-          <LibraryLine
-            key={chosen.id}
-            chosen={chosen}
-            run={runs[chosen.id]}
-            picked={picks.filter((pick) => pick.datasetId === chosen.id).length}
-            needs={needs}
-            onChoose={() => setPickingFrom(chosen.id)}
-            onClear={() => selection.clearPicks(chosen.id)}
-            onRemove={() => selection.removeLibrary(chosen.id)}
-          />
-        ))}
-      </ul>
-
-      {failedSave}
-
-      {problem && <Problem>{problem}</Problem>}
-
-      {picks.length > 0 && (
-        <PickedPromptsTable
-          picks={picks}
-          titles={titles}
-          needs={needs}
-          checkOptions={checkOptions}
-          onEdit={(pick: PickedPrompt, words) => edit(pick.datasetId, pick.rowKey, words)}
-          onRemove={(pick: PickedPrompt) => askAndUntick(pick.datasetId, [pick.rowKey])}
-        />
+    <>
+      {libraries.length > 0 && (
+        <section aria-labelledby="chosen-libraries">
+          <Text as="h3" id="chosen-libraries" variant="headingMd">
+            Chosen libraries
+          </Text>
+          <ul className={styles.libraries}>
+            {libraries.map((chosen) => {
+              const picked = picks.filter((pick) => pick.datasetId === chosen.id);
+              const name = nameOf(chosen);
+              return (
+                <LibraryLine
+                  key={chosen.id}
+                  chosen={chosen}
+                  picked={picked}
+                  first={firstPrompts[chosen.id]}
+                  onChoose={() => setOpen({ id: chosen.id, title: name })}
+                  onRemove={() =>
+                    mayDropLibrary(picked, name) && selection.removeLibrary(chosen.id)
+                  }
+                />
+              );
+            })}
+          </ul>
+        </section>
       )}
 
-      {picking && (
+      {open && (
         <PromptPickerDialog
           orgId={orgId}
-          library={picking}
+          library={open}
           picks={picks}
           limit={limit}
+          checks={checks}
           onTick={onTick}
           onUntick={onUntick}
-          onClose={closePicker}
+          onClose={close}
         />
       )}
-    </section>
+    </>
   );
 }
 
-const nameOf = (library: ChosenLibrary['library']) => library?.title || 'Prompt library';
-
-/** Ask before throwing away prompts someone picked, and maybe edited. */
-export const mayDropPicks = (picked: number, name: string) =>
-  picked === 0 ||
-  window.confirm(
-    `${picked === 1 ? 'The prompt' : `The ${picked} prompts`} you picked from ${name} will be dropped. Continue?`
-  );
-
-const mayDropEdits = (reworded: number) =>
-  reworded === 0 ||
-  window.confirm(
-    `Your changes to ${reworded === 1 ? 'this prompt' : `${reworded} prompts`} will be lost. Continue?`
-  );
+const nameOf = ({ library }: ChosenLibrary) => library?.title || 'Prompt library';
 
 type LibraryLineProps = {
   chosen: ChosenLibrary;
-  run: string;
-  picked: number;
-  needs: NeededColumns;
+  picked: PickedPrompt[];
+  /** How its first prompts are coming along, while nothing is picked from it */
+  first?: FirstPrompts;
   onChoose: () => void;
-  onClear: () => void;
   onRemove: () => void;
 };
 
-function LibraryLine(props: LibraryLineProps) {
-  const { chosen, run, picked, needs, onChoose, onClear, onRemove } = props;
-  const { library, state, retry } = chosen;
-  const name = nameOf(library);
-  const isPickable = library && canPickFrom(library);
-  // Picked prompts carry their own answers, so only an untouched library can lack a column
-  const isUntouched = library && picked === 0;
-  const cannotRun = isUntouched && hasNoPrompts(library);
-  const missing = isUntouched && !cannotRun ? missingColumns(library, needs) : [];
-
+function LibraryLine({ chosen, picked, first, onChoose, onRemove }: LibraryLineProps) {
+  const name = nameOf(chosen);
+  const isLoading = picked.length === 0 && !first?.problem;
   return (
     <li className={styles.library} aria-label={name}>
       <div className={styles.libraryName}>
@@ -181,63 +116,42 @@ function LibraryLine(props: LibraryLineProps) {
           {name}
         </Text>
       </div>
-      <div className={styles.libraryRun}>
-        <Text variant="bodySm">{run}</Text>
+      <div className={styles.libraryPicked} role="status">
+        {isLoading && <Spinner size={16} />}
+        <Text variant="bodySm">{isLoading ? 'Loading prompts…' : describePicks(picked)}</Text>
       </div>
       <div className={styles.libraryActions}>
-        {state === 'loading' && <Spinner size={16} />}
-        {isPickable && (
-          <Button kind="secondary" size="slim" onClick={onChoose} className="!rounded-[8px]">
-            {picked > 0 ? 'Change prompts' : 'Choose prompts'}
-          </Button>
-        )}
-        {picked > 0 && (
-          <Button
-            kind="tertiary"
-            size="slim"
-            onClick={() => mayDropPicks(picked, name) && onClear()}
-          >
-            Use the first prompts instead
-          </Button>
-        )}
+        <Button kind="secondary" size="slim" onClick={onChoose} className="!rounded-[8px]">
+          Choose prompts
+        </Button>
         <Button
           kind="tertiary"
           size="slim"
           variant="critical"
           aria-label={`Remove ${name}`}
-          onClick={() => mayDropPicks(picked, name) && onRemove()}
+          onClick={onRemove}
         >
           Remove
         </Button>
       </div>
 
-      {state === 'failed' && (
+      {chosen.state === 'failed' && (
         <div className={styles.libraryNote}>
-          <Problem onRetry={retry}>
-            This library&apos;s details couldn&apos;t be loaded.
-            {picked === 0 && ' Try again, or remove it to run the evaluation.'}
+          <Problem onRetry={chosen.retry}>
+            This library&apos;s name couldn&apos;t be loaded.
           </Problem>
         </div>
       )}
-      {cannotRun && (
-        <Text variant="bodySm" color="critical" className={styles.libraryNote}>
-          This library has no prompts that can run. Remove it to run the evaluation.
-        </Text>
+      {first?.problem && (
+        <div className={styles.libraryNote}>
+          <Problem onRetry={first.retry}>
+            {first.problem}{' '}
+            {first.retry
+              ? 'Try again, or remove it to run the evaluation.'
+              : 'Remove it to run the evaluation.'}
+          </Problem>
+        </div>
       )}
-      {library && !isPickable && !cannotRun && (
-        <Text variant="bodySm" color="subdued" className={styles.libraryNote}>
-          This library&apos;s prompts can&apos;t be listed one by one.
-        </Text>
-      )}
-      {missing.map(({ column, checks }) => (
-        <Text key={column} variant="bodySm" color="critical" className={styles.libraryNote}>
-          This library has no {columnLabel(column)}s, which {checks.join(' and ')}{' '}
-          {checks.length === 1 ? 'needs' : 'need'}.{' '}
-          {isPickable && column === 'expected_output'
-            ? 'Choose prompts and add their answers, or remove the library.'
-            : 'Remove the library or that check.'}
-        </Text>
-      ))}
     </li>
   );
 }

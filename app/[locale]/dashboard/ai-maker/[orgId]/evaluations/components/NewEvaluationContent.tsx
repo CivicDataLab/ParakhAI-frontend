@@ -508,12 +508,8 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
     metrics?: string;
   }>({});
 
-  // Test Cases state. The chosen libraries and picked prompts are loaded and saved by their own hook
+  // The chosen libraries and selected prompts are loaded and saved by their own hook
   const promptSelection = usePromptSelection({ auditId: currentAuditId, orgId });
-  const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
-  const [pastedTestCases, setPastedTestCases] = useState('');
-  const [testInputMode, setTestInputMode] = useState<'paste' | 'upload'>('paste');
-  const [testSourceMode, setTestSourceMode] = useState<'library' | 'custom'>('library');
   const [evaluationStatus, setEvaluationStatus] = useState<string>(EVALUATION_STATUS.DRAFT);
   // Why it is a draft again, when it was opened from a failed evaluation
   const [failedRuns, setFailedRuns] = useState<FailedRun[]>([]);
@@ -570,9 +566,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
       auditScope: auditScope.trim(),
       selectedModules: selectedModuleNames,
       selectedMetrics: selectedMetricsMap,
-      testInputMode,
-      pastedTestCases: pastedTestCases.trim(),
-      uploadedFiles: uploadedFiles.map((file) => file.name).sort(),
     });
   };
 
@@ -584,22 +577,10 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
       auditScope.trim() ||
       auditorName.trim() ||
       organisationName.trim() ||
-      pastedTestCases.trim() ||
-      uploadedFiles.length ||
       promptSelection.libraryIds.length ||
+      promptSelection.picks.length ||
       Object.values(selectedModules).some(Boolean)
     );
-
-  // A saved draft with typed prompts and no libraries opens on the typed prompts. Once only, when both
-  // are known: after that the person decides
-  const isChoiceReady = promptSelection.loadState === 'ready';
-  const hasNoLibraries = promptSelection.libraryIds.length === 0;
-  const isSourceSetRef = useRef(!urlAuditId);
-  useEffect(() => {
-    if (isSourceSetRef.current || !isDraftOpen || !isChoiceReady) return;
-    isSourceSetRef.current = true;
-    if (hasNoLibraries && pastedTestCases.trim()) setTestSourceMode('custom');
-  }, [isDraftOpen, isChoiceReady, hasNoLibraries, pastedTestCases]);
 
   // Fetch audit details when auditId is in URL
   useEffect(() => {
@@ -871,14 +852,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
           }
           if (config.auditorName) setAuditorName(config.auditorName);
           if (config.organisationName) setOrganisationName(config.organisationName);
-          if (typeof config.testInputMode === 'string') {
-            const savedMode = config.testInputMode === 'upload' ? 'upload' : 'paste';
-            setTestInputMode(savedMode);
-          }
-          if (typeof config.pastedTestCases === 'string') {
-            setPastedTestCases(config.pastedTestCases);
-          }
-
           // Note: Modules and metrics are now loaded in the model fetch section above
           // using MetricsByModelType query to show all available modules
           // Only selected modules/metrics from draft are marked as selected
@@ -1012,8 +985,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
               evaluationMode: isBulkEvaluationMode(modeOfEvaluation)
                 ? EVALUATION_MODE.BULK
                 : EVALUATION_MODE.PLAYGROUND,
-              testInputMode,
-              pastedTestCases,
               ...(recommendation?.trim() ? { recommendation: recommendation.trim() } : {}),
             },
           },
@@ -1565,9 +1536,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
       return true;
     }
 
-    const hasPromptLibraries = promptSelection.libraryIds.length > 0;
-    const hasCustomTestCases = pastedTestCases.trim().length > 0;
-    return testSourceMode === 'library' ? hasPromptLibraries : hasCustomTestCases;
+    return promptSelection.picks.length > 0;
   };
 
   const validateForm = (): boolean => {
@@ -1644,9 +1613,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
     auditScope,
     selectedModules,
     selectedMetrics,
-    testInputMode,
-    pastedTestCases,
-    uploadedFiles,
   ]);
 
   useEffect(() => {
@@ -1675,9 +1641,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
     auditScope,
     selectedModules,
     selectedMetrics,
-    testInputMode,
-    pastedTestCases,
-    uploadedFiles,
   ]);
 
   useEffect(() => {
@@ -1710,9 +1673,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
     selectedModules,
     selectedMetrics,
     promptSelection.libraryIds,
-    testInputMode,
-    uploadedFiles,
-    pastedTestCases,
+    promptSelection.picks,
     isSavingDraftBeforeExit,
     isCreatingAudit,
   ]);
@@ -1765,7 +1726,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
         if (!updated) {
           return false;
         }
-        // The libraries and picked prompts have their own save
+        // The libraries and selected prompts have their own save
         const saved = await promptSelection.flush(auditId);
         if (!saved) {
           setAuditError("The chosen libraries and prompts couldn't be saved. Please try again.");
@@ -1787,12 +1748,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
 
     isNavigatingAwayRef.current = true;
     router.push(evaluationsListPath);
-  };
-
-  const getCustomTestInputs = (): string | null => {
-    if (testInputMode === 'paste') return pastedTestCases.trim() || null;
-    if (uploadedFiles.length === 0) return null;
-    return JSON.stringify(uploadedFiles.map((file) => ({ filename: file.name })));
   };
 
   const handleRunAudit = async (): Promise<boolean> => {
@@ -1837,25 +1792,19 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
         return false;
       }
 
-      // Only the source shown on the page runs: pasted prompts, or the libraries as shown, saved first
-      const onlyCustomPrompts = testSourceMode === 'custom';
-      if (isBulkEvaluationMode(modeOfEvaluation) && !onlyCustomPrompts) {
+      // The run uses exactly the prompts the page shows, saved first
+      if (isBulkEvaluationMode(modeOfEvaluation)) {
         const problem = await promptSelection.saveNow(auditId);
         if (problem) {
           setAuditError(problem);
           return false;
         }
       }
-      const customTestInputs = onlyCustomPrompts ? getCustomTestInputs() : null;
 
       // Use the new runAudit mutation
       const result = await request<{
         runAudit: { success: boolean; message: string; audit: any };
-      }>(
-        RUN_AUDIT_MUTATION,
-        { input: { auditId, customTestInputs, onlyCustomPrompts } },
-        { organization: orgId }
-      );
+      }>(RUN_AUDIT_MUTATION, { input: { auditId } }, { organization: orgId });
 
       const payload = result?.runAudit;
       if (!payload) {
@@ -2238,15 +2187,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
                 <TestCases
                   orgId={orgId}
                   promptSelection={promptSelection}
-                  uploadedFiles={uploadedFiles}
-                  setUploadedFiles={setUploadedFiles}
                   domain={auditScope || null}
-                  pastedTestCases={pastedTestCases}
-                  setPastedTestCases={setPastedTestCases}
-                  testInputMode={testInputMode}
-                  setTestInputMode={setTestInputMode}
-                  testSourceMode={testSourceMode}
-                  setTestSourceMode={setTestSourceMode}
                   selectedModules={selectedModules}
                   selectedMetrics={selectedMetrics as Record<string, SelectOption[]>}
                   onRunAudit={handleRunAudit}

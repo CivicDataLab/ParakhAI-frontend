@@ -4185,34 +4185,6 @@ div:has(> .recommendation-modal-footer) {
   margin-left: 4px;
 }
 
-/* Prompt library sub-module warning banner */
-.prompt-library-warning-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  margin-top: 1rem;
-  padding: 1rem 1.25rem;
-  background-color: #fff9ed;
-  border: 1px solid #ee9d2b;
-  border-radius: 8px;
-}
-
-.prompt-library-warning-banner__icon {
-  color: #ad5700;
-  margin-top: 1px;
-  flex-shrink: 0;
-}
-
-.prompt-library-warning-banner__content {
-  min-width: 0;
-  flex: 1;
-}
-
-.prompt-library-warning-banner__content [class*='Text'] {
-  display: block;
-  line-height: 1.5;
-}
-
 /* Select Prompt Library section container */
 .select-prompt-library-section {
   background-color: #ffffff;
@@ -4355,56 +4327,6 @@ div:has(> .recommendation-modal-footer) {
 
 .test-case-card {
   border: 1px solid #c4b8f3 !important;
-}
-
-.custom-prompts-section .test-cases-table {
-  margin-top: 1rem;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  overflow: hidden;
-  background-color: #ffffff;
-}
-
-.custom-prompts-section .test-cases-table table {
-  width: 100%;
-  border-collapse: collapse;
-  min-width: 100%;
-}
-
-.custom-prompts-section .test-cases-table table th,
-.custom-prompts-section .test-cases-table table td {
-  border-bottom: 1px solid #e5e7eb;
-  padding: 0.875rem 1rem;
-}
-
-.custom-prompts-section .test-cases-table table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.custom-prompts-section .test-cases-table table th {
-  background-color: #f5f2ff;
-  font-weight: 600;
-  font-size: 14px;
-  color: #0a0704;
-}
-
-.test-cases-table.custom-prompts-table table th:last-child,
-.test-cases-table.custom-prompts-table table td:last-child {
-  width: 88px;
-  max-width: 88px;
-  padding-left: 0.5rem;
-  padding-right: 1rem;
-  text-align: center;
-  vertical-align: middle;
-}
-
-.test-cases-table.custom-prompts-table table th:first-child,
-.test-cases-table.custom-prompts-table table td:first-child {
-  width: auto;
-  max-width: none;
-  min-width: 140px;
-  text-align: left;
-  padding-left: 1rem;
 }
 
 .custom-prompts-add-row {
@@ -5649,4 +5571,31 @@ table th {
 .breadcrumbs-inner [class*='BreadcrumbLink'],
 .breadcrumbs-inner [class*='BreadcrumbLink'] span {
   cursor: pointer !important;
+}
+
+/* The window to choose a library's prompts fills most of the screen, whatever is in it, so its search
+   and buttons stay put while its rows scroll (features/prompt-selection). The window's own class can't
+   be reached from there; the three attributes together win over its styles */
+[data-prompt-picker][role='dialog'][data-state] {
+  --show-from: translate(0, 2vh);
+  --show-to: translate(0, 0);
+  --hide-from: translate(0, 0);
+  --hide-to: translate(0, 2vh);
+  top: 4vh;
+  right: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(1200px, calc(100vw - 16px));
+  max-width: none;
+  height: 92vh;
+  height: 92dvh;
+  max-height: none;
+  margin-inline: auto;
+  transform: none;
+}
+
+/* A column's filter opens in front of the window its table is in */
+[class*='ColumnFilterPopover'] {
+  z-index: var(--z-max, 99999);
 }

@@ -8,12 +8,7 @@ export const LIBRARY_FIELDS = `
   }
   resources {
     id
-    name
     noOfEntries
-    schema {
-      fieldName
-      format
-    }
   }
 `;
 
@@ -26,27 +21,16 @@ export const GET_LIBRARY = `
 `;
 
 export const GET_LIBRARY_ROWS = `
-  query GetPromptLibraryRows(
-    $datasetId: UUID!
-    $search: String
-    $searchIn: String
-    $limit: Int!
-    $offset: Int!
-  ) {
-    promptDatasetRows(
-      datasetId: $datasetId
-      search: $search
-      searchIn: $searchIn
-      limit: $limit
-      offset: $offset
-    ) {
+  query GetPromptLibraryRows($datasetId: UUID!) {
+    promptDatasetRows(datasetId: $datasetId) {
       status
-      totalCount
+      columns
+      promptColumn
+      expectedOutputColumn
+      hasMore
       items {
         rowKey
-        testInput
-        expectedOutput
-        searchedValue
+        values
       }
     }
   }
@@ -56,12 +40,14 @@ export const GET_PROMPT_CHOICE = `
   query GetPromptChoice($auditId: ID!) {
     audit(auditId: $auditId) {
       testDatasetIds
+      configuration
       pickedPrompts {
         datasetId
         rowKey
         testInput
         expectedOutput
         edited
+        method
       }
     }
   }

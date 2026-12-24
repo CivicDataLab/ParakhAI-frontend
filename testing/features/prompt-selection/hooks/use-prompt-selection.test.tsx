@@ -3,7 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePromptSelection } from '@/features/prompt-selection/hooks/use-prompt-selection';
-import type { LibraryRow, PickedPrompt } from '@/features/prompt-selection/types/prompt-selection';
+import type { PickedPrompt } from '@/features/prompt-selection/types/prompt-selection';
+import { pick, row } from '../samples';
 
 const request = vi.fn();
 vi.mock('@/lib/graphql-client', () => ({
@@ -11,21 +12,11 @@ vi.mock('@/lib/graphql-client', () => ({
 }));
 
 const PAUSE = 3000;
-const row = (n: number): LibraryRow => ({
-  rowKey: `key-${n}`,
-  testInput: `Prompt ${n}`,
-  expectedOutput: null,
-  searchedValue: null,
-});
-const pick = (n: number, datasetId = 'a'): PickedPrompt => ({
-  datasetId,
-  rowKey: `key-${n}`,
-  testInput: `Prompt ${n}`,
-  expectedOutput: null,
-  edited: false,
-});
-
-type Saved = { testDatasetIds: string[]; pickedPrompts: PickedPrompt[] } | null;
+type Saved = {
+  testDatasetIds: string[];
+  pickedPrompts: PickedPrompt[];
+  configuration?: { pastedTestCases?: string } | null;
+} | null;
 let saved: Saved | Error;
 let saveAnswer: () => Promise<unknown>;
 const accepted = async () => ({ updateAudit: { success: true, message: 'ok' } });
@@ -83,8 +74,9 @@ describe('usePromptSelection', () => {
     expect(result.current.saveState).toBe('unsaved');
     await act(() => vi.advanceTimersByTimeAsync(PAUSE));
 
+    // Nothing is left of the first library, so it isn't used any more
     expect(saves()).toEqual([
-      { auditId: '7', testDatasetIds: ['a', 'b'], pickedPrompts: [pick(5, 'b')] },
+      { auditId: '7', testDatasetIds: ['b'], pickedPrompts: [pick(5, 'b')] },
     ]);
     expect(result.current.saveState).toBe('saved');
   });
@@ -94,6 +86,71 @@ describe('usePromptSelection', () => {
     act(() => result.current.removeLibrary('a'));
     expect(result.current.libraryIds).toEqual(['b']);
     expect(result.current.picks).toEqual([]);
+  });
+
+  it('chooses a library as soon as a prompt of it is picked', async () => {
+    const { result } = await openReady();
+    act(() => result.current.tick('c', [row(1), row(2)], 100, 'FIRST'));
+    expect(result.current.libraryIds).toEqual(['a', 'b', 'c']);
+    expect(result.current.picks.slice(1)).toEqual([
+      pick(1, 'c', { method: 'FIRST' }),
+      pick(2, 'c', { method: 'FIRST' }),
+    ]);
+  });
+
+  it('does not choose a library, or save, when there is no room for its prompts', async () => {
+    const { result } = await openReady();
+    act(() => result.current.tick('c', [row(1)], 1));
+    act(() => result.current.untick('a', ['key-9']));
+    act(() => result.current.addLibrary('a'));
+    expect(result.current.libraryIds).toEqual(['a', 'b']);
+    expect(result.current.saveState).toBe('saved');
+  });
+
+  it('keeps a person’s own prompts beside the libraries', async () => {
+    const { result } = await openReady();
+    act(() => result.current.addOwn({ testInput: 'Mine', expectedOutput: 'Yes' }));
+    act(() => result.current.removeLibrary('a'));
+    const [own] = result.current.picks;
+    expect(result.current.picks).toHaveLength(1);
+    expect(own).toMatchObject({ datasetId: null, testInput: 'Mine', expectedOutput: 'Yes' });
+
+    act(() => result.current.edit(null, own.rowKey, { testInput: 'New', expectedOutput: null }));
+    expect(result.current.picks).toEqual([{ ...own, testInput: 'New', expectedOutput: null }]);
+    act(() => result.current.untick(null, [own.rowKey]));
+    expect(result.current.picks).toEqual([]);
+    expect(result.current.libraryIds).toEqual(['b']);
+  });
+
+  it('turns prompts typed on an older page into selected ones, once', async () => {
+    const configuration = { pastedTestCases: 'Typed one, Yes\nTyped two' };
+    saved = { testDatasetIds: ['a'], pickedPrompts: [pick(1)], configuration };
+    const { result, unmount } = await openReady();
+    expect(result.current.picks.map((one) => one.testInput)).toEqual([
+      'Typed one',
+      'Typed two',
+      'Prompt 1',
+    ]);
+    expect(result.current.picks[0]).toMatchObject({ datasetId: null, expectedOutput: 'Yes' });
+
+    // The old text goes with the first save, so it can't come back beside them
+    saveAnswer = async () => ({ updateAudit: { success: false, message: 'Not now.' } });
+    await act(() => result.current.saveNow('7'));
+    saveAnswer = accepted;
+    await act(() => result.current.saveNow('7'));
+    await act(() => result.current.saveNow('7'));
+    expect(saves().map((save) => save.configuration)).toEqual([
+      { pastedTestCases: '' },
+      { pastedTestCases: '' },
+      undefined,
+    ]);
+    const { picks } = result.current;
+    unmount();
+
+    // Even if the text is still there, they don't come twice
+    saved = { testDatasetIds: ['a'], pickedPrompts: picks, configuration };
+    const again = await openReady();
+    expect(again.result.current.picks).toEqual(picks);
   });
 
   it('counts only picks of chosen libraries, so old ones never take a place', async () => {

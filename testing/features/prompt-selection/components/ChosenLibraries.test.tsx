@@ -3,207 +3,137 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChosenLibrary } from '@/features/prompt-selection/api/use-chosen-libraries';
 import { ChosenLibraries } from '@/features/prompt-selection/components/ChosenLibraries';
 import type { PromptSelection } from '@/features/prompt-selection/hooks/use-prompt-selection';
-import type { PickedPrompt } from '@/features/prompt-selection/types/prompt-selection';
-import { toLibrary } from '@/features/prompt-selection/utils/library-files';
-import { fireEvent, render, screen, within } from '../../../utils';
+import { fireEvent, render, screen, waitFor, within } from '../../../utils';
+import { BIAS, pick, picks, selection } from '../samples';
 
+const request = vi.fn();
 vi.mock('@/lib/graphql-client', () => ({
-  useGraphQL: () => ({ request: vi.fn(), isAuthenticated: true }),
+  useGraphQL: () => ({ request, isAuthenticated: true }),
 }));
 
-const chosen = (id: string, title: string, names = ['test_input'], entries = 6000) => ({
+const serve = (count: number, status = 'OK') =>
+  request.mockResolvedValue({
+    promptDatasetRows: {
+      status,
+      columns: ['test_input'],
+      promptColumn: 'test_input',
+      expectedOutputColumn: null,
+      hasMore: false,
+      items: Array.from({ length: count }, (_, n) => ({
+        rowKey: `key-${n + 1}`,
+        values: [`Prompt ${n + 1}`],
+      })),
+    },
+  });
+const chosen = (id: string, title: string): ChosenLibrary => ({
   id,
-  state: 'ready' as const,
+  state: 'ready',
   retry: vi.fn(),
-  library: toLibrary({
-    id,
-    title,
-    resources: [
-      {
-        id: 'f',
-        name: 'f',
-        noOfEntries: entries,
-        schema: names.map((fieldName) => ({ fieldName, format: 'STRING' })),
-      },
-    ],
-  }),
+  library: { id, title, testCaseCount: 6000 },
 });
-const pick = (n: number, datasetId = 'a', changes: Partial<PickedPrompt> = {}): PickedPrompt => ({
-  datasetId,
-  rowKey: `key-${n}`,
-  testInput: `Prompt ${n}`,
-  expectedOutput: null,
-  edited: false,
-  ...changes,
-});
-
-const selection = (changes: Partial<PromptSelection> = {}): PromptSelection => ({
-  libraryIds: ['a', 'b'],
-  picks: [],
-  loadState: 'ready',
-  saveState: 'saved',
-  saveError: null,
-  retryLoad: vi.fn(),
-  addLibrary: vi.fn(),
-  removeLibrary: vi.fn(),
-  tick: vi.fn(),
-  untick: vi.fn(),
-  edit: vi.fn(),
-  clearPicks: vi.fn(),
-  flush: vi.fn(async () => true),
-  saveNow: vi.fn(async () => null),
-  ...changes,
-});
-
-const NEEDS = { expected_output: ['Misinformation'] };
-const show = (
-  state: PromptSelection,
-  libraries: ChosenLibrary[],
-  needs = {},
-  problem: string | null = null
-) =>
+const FARMING = chosen('a', 'Farming');
+const show = (state: PromptSelection, libraries = [FARMING], limit = 100) =>
   render(
-    <ChosenLibraries
-      orgId="org-1"
-      selection={state}
-      libraries={libraries}
-      limit={100}
-      needs={needs}
-      checkOptions={[]}
-      problem={problem}
-    />
+    <ChosenLibraries {...{ orgId: 'org-1', selection: state, libraries, limit }} checks={[BIAS]} />
   );
-const item = (name: string) => screen.getByRole('listitem', { name });
+const item = (name: string) => within(screen.getByRole('listitem', { name }));
 
-describe('ChosenLibraries', () => {
-  beforeEach(() => void vi.spyOn(window, 'confirm').mockReset().mockReturnValue(true));
-
-  it('says what will run from each library', () => {
-    show(selection({ picks: [pick(1), pick(2, 'a', { edited: true })] }), [
-      chosen('a', 'Farming'),
-      chosen('b', 'Health'),
-    ]);
-    expect(within(item('Farming')).getByText('2 picked, 1 edited')).toBeInTheDocument();
-    expect(within(item('Health')).getByText('First 98 prompts')).toBeInTheDocument();
+describe('the chosen libraries', () => {
+  beforeEach(() => {
+    vi.spyOn(window, 'confirm').mockReset().mockReturnValue(true);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    request.mockReset();
+    serve(50);
   });
 
-  it('asks before removing a library that has picks', () => {
-    const state = selection({ picks: [pick(1)] });
-    vi.mocked(window.confirm).mockReturnValue(false);
-    show(state, [chosen('a', 'Farming'), chosen('b', 'Health')]);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Farming' }));
-    expect(state.removeLibrary).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Health' }));
-    expect(state.removeLibrary).toHaveBeenCalledWith('b');
-    expect(window.confirm).toHaveBeenCalledTimes(1);
-  });
-
-  it('goes back to the first prompts only after asking', () => {
-    const state = selection({ picks: [pick(1)] });
-    show(state, [chosen('a', 'Farming')]);
-    fireEvent.click(screen.getByRole('button', { name: 'Use the first prompts instead' }));
-    expect(window.confirm).toHaveBeenCalled();
-    expect(state.clearPicks).toHaveBeenCalledWith('a');
-  });
-
-  it('a library that could not be loaded can be tried again or removed, and keeps its picks', () => {
-    const retry = vi.fn();
-    const state = selection({ picks: [pick(1)] });
-    show(state, [{ id: 'a', state: 'failed', retry }]);
-
-    const line = item('Prompt library');
-    expect(within(line).getByText(/couldn't be loaded/)).toBeInTheDocument();
-    expect(within(line).getByText('1 picked')).toBeInTheDocument();
-    fireEvent.click(within(line).getByRole('button', { name: 'Try again' }));
-    expect(retry).toHaveBeenCalled();
-    fireEvent.click(within(line).getByRole('button', { name: 'Remove Prompt library' }));
-    expect(state.removeLibrary).toHaveBeenCalledWith('a');
-  });
-
-  it('names the check an untouched library has no column for, but not once prompts are picked', () => {
-    const { unmount } = show(selection(), [chosen('a', 'Farming')], NEEDS);
-    expect(screen.getByText(/has no expected answers, which Misinformation needs/)).toBeVisible();
-    unmount();
-    show(selection({ picks: [pick(1)] }), [chosen('a', 'Farming')], NEEDS);
-    expect(screen.queryByText(/has no expected answers/)).toBeNull();
-    expect(screen.getByText('Needs an expected answer')).toBeInTheDocument();
-  });
-
-  it('does not offer to choose from a library without prompt columns', () => {
-    show(selection(), [chosen('a', 'Notes', ['notes'])]);
-    expect(screen.queryByRole('button', { name: /Choose prompts/ })).toBeNull();
-    expect(screen.getByText(/has no prompts that can run/)).toBeInTheDocument();
-  });
-
-  it('says when it is not known whether prompts can be listed', () => {
-    show(selection(), [chosen('a', 'Unread file', [])]);
-    expect(screen.queryByRole('button', { name: /Choose prompts/ })).toBeNull();
-    expect(screen.getByText(/can't be listed one by one/)).toBeInTheDocument();
-  });
-
-  it('edits a picked prompt in the sheet', async () => {
-    const state = selection({ picks: [pick(1)] });
-    show(state, [chosen('a', 'Farming')]);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit prompt: Prompt 1' }));
-    fireEvent.change(await screen.findByRole('textbox', { name: /^Input/ }), {
-      target: { value: 'New words' },
+  it('say what was picked from each', () => {
+    const state = selection({
+      libraryIds: ['a', 'b'],
+      picks: [...picks(20, 'a', { method: 'FIRST' }), pick(1, 'b', { edited: true })],
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(state.edit).toHaveBeenCalledWith('a', 'key-1', {
-      testInput: 'New words',
-      expectedOutput: '',
-    });
+    show(state, [FARMING, chosen('b', 'Health')]);
+    expect(item('Farming').getByText('First 20 prompts')).toBeInTheDocument();
+    expect(item('Health').getByText('1 picked, 1 edited')).toBeInTheDocument();
   });
 
-  it('shows a failed save with its reason and tries again', () => {
-    const state = selection({ saveState: 'failed', saveError: 'Too long.' });
-    show(state, [chosen('a', 'Farming')]);
-    const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('Too long.');
-    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
-    expect(state.flush).toHaveBeenCalled();
+  it('start with their first 20 prompts, and say so while those load', async () => {
+    const state = selection({ libraryIds: ['a'] });
+    show(state);
+    expect(item('Farming').getByText('Loading prompts…')).toBeInTheDocument();
+    await waitFor(() => expect(state.tick).toHaveBeenCalled());
+    const [id, rows, limit, method] = vi.mocked(state.tick).mock.calls[0];
+    expect([id, rows.length, limit, method]).toEqual(['a', 20, 100, 'FIRST']);
   });
 
-  it('shows a failed save even when the last library was removed', () => {
-    show(selection({ saveState: 'failed', saveError: 'Too long.', libraryIds: [] }), []);
-    expect(screen.getByRole('alert')).toHaveTextContent('Too long.');
-  });
-
-  it('asks before dropping a prompt someone reworded', () => {
-    const state = selection({ picks: [pick(1, 'a', { edited: true }), pick(2)] });
-    vi.mocked(window.confirm).mockReturnValue(false);
-    show(state, [chosen('a', 'Farming')]);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Unpick prompt: Prompt 1' }));
-    expect(state.untick).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Unpick prompt: Prompt 2' }));
-    expect(state.untick).toHaveBeenCalledWith('a', ['key-2']);
-    expect(window.confirm).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the keyboard in the picked list when a save changes the page', () => {
-    const libraries = [chosen('a', 'Farming')];
-    const props = { orgId: 'org-1', libraries, limit: 100, checkOptions: [], problem: null };
-    const state = selection({ picks: [pick(1)] });
-    const { rerender } = render(<ChosenLibraries {...props} selection={state} needs={{}} />);
-    const edit = screen.getByRole('button', { name: 'Edit prompt: Prompt 1' });
-    edit.focus();
-    rerender(
-      <ChosenLibraries {...props} libraries={[...libraries]} selection={{ ...state }} needs={{}} />
+  it('say why nothing could be picked, and that the run waits for it', async () => {
+    serve(0, 'CANNOT_BE_LISTED');
+    show(selection({ libraryIds: ['a'] }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      "This library's prompts can't be listed. Remove it to run the evaluation."
     );
-    expect(screen.getByRole('button', { name: 'Edit prompt: Prompt 1' })).toHaveFocus();
+    expect(item('Farming').queryByText('Loading prompts…')).toBeNull();
   });
 
-  it('says what blocks the run', () => {
-    show(selection(), [chosen('a', 'Farming')], {}, 'Unpick 7.');
-    expect(screen.getByRole('alert')).toHaveTextContent('Unpick 7.');
+  it('open to choose prompts, and save when that is done', async () => {
+    const state = selection({ libraryIds: ['a'], picks: [pick(1)] });
+    show(state);
+    fireEvent.click(item('Farming').getByRole('button', { name: 'Choose prompts' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: 'Pick prompt: Prompt 2' }));
+    expect(state.tick).toHaveBeenCalledWith(
+      'a',
+      [expect.objectContaining({ rowKey: 'key-2' })],
+      100,
+      null
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    expect(state.flush).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  it('shows a failed load instead of an empty choice', () => {
-    const state = selection({ loadState: 'failed', libraryIds: [] });
-    show(state, []);
-    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }));
-    expect(state.retryLoad).toHaveBeenCalled();
+  it('stay open to choose from when the last prompt is removed there', async () => {
+    const props = { orgId: 'org-1', limit: 100, checks: [BIAS] };
+    const { rerender } = render(
+      <ChosenLibraries
+        {...props}
+        libraries={[FARMING]}
+        selection={selection({ libraryIds: ['a'], picks: [pick(1)] })}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Choose prompts' }));
+    await screen.findByRole('checkbox', { name: 'Pick prompt: Prompt 1' });
+    rerender(<ChosenLibraries {...props} libraries={[]} selection={selection()} />);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Pick prompt: Prompt 1' })).not.toBeChecked();
+  });
+
+  it('ask before losing prompts picked by hand or reworded, not ones that are easily picked again', () => {
+    const state = selection({
+      libraryIds: ['a', 'b', 'c'],
+      picks: [
+        pick(1),
+        pick(1, 'b', { method: 'FIRST' }),
+        pick(1, 'c', { method: 'LAST', edited: true }),
+      ],
+    });
+    vi.mocked(window.confirm).mockReturnValue(false);
+    show(state, [FARMING, chosen('b', 'Health'), chosen('c', 'Law')]);
+    for (const name of ['Farming', 'Health', 'Law']) {
+      fireEvent.click(screen.getByRole('button', { name: `Remove ${name}` }));
+    }
+    expect(vi.mocked(state.removeLibrary).mock.calls).toEqual([['b']]);
+    expect(window.confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('keep their picks when their name could not be loaded, and can be tried again', () => {
+    const retry = vi.fn();
+    const state = selection({ libraryIds: ['a'], picks: [pick(1)] });
+    show(state, [{ id: 'a', state: 'failed', retry }]);
+    const line = item('Prompt library');
+    expect(line.getByText('1 picked')).toBeInTheDocument();
+    expect(line.getByText(/name couldn't be loaded/)).toBeInTheDocument();
+    fireEvent.click(line.getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalled();
   });
 });

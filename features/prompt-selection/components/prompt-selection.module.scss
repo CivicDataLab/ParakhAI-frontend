@@ -1,7 +1,8 @@
-.header {
+.header,
+.pickerFooter {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
 }
@@ -27,9 +28,12 @@
   overflow-wrap: anywhere;
 }
 
-/* Wide enough for "250 picked, 250 edited", so the buttons don't move while ticking */
-.libraryRun {
-  flex: 0 0 168px;
+/* Wide enough for "Random 250 prompts, 250 edited", so the buttons stay put while prompts change */
+.libraryPicked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 216px;
 }
 
 .libraryActions {
@@ -44,12 +48,13 @@
   flex-basis: 100%;
 }
 
-.pickedTable {
+.selectedTable {
   margin-top: 16px;
 }
 
 /* A long prompt scrolls inside its cell, so every row keeps a readable height */
-.promptText {
+.promptText,
+.otherText {
   max-width: 60ch;
   max-height: 96px;
   overflow-y: auto;
@@ -70,45 +75,213 @@
   margin-top: 16px;
 }
 
-.search {
+.headerButtons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.count,
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.checks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The window to choose prompts: its size is in styles/globals.css. Only the rows in it scroll, so the
+   search, the page buttons and Done stay in sight. Doubled names win over the window's own styles */
+.picker.picker {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  max-height: none;
+  overflow: hidden;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 32px;
+}
+
+.search,
+.take {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 12px;
-  margin-bottom: 12px;
+}
+
+.search {
+  flex: 1 1 420px;
 }
 
 .searchText {
-  flex: 1 1 260px;
+  flex: 1 1 220px;
 }
 
 .searchIn {
-  flex: 0 1 220px;
+  flex: 0 1 180px;
 }
 
-/* Holds the table's place, so nothing jumps while a page loads or a search finds little */
-.page {
-  min-height: 360px;
+.takeMethod {
+  width: 116px;
 }
 
-.loading {
-  opacity: 0.6;
+.takeCount {
+  width: 168px;
+}
+
+.libraryTable {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.libraryTable > :global(.opub-DataTable) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The rows; the page buttons are below them */
+.libraryTable > :global(.opub-DataTable) > div:first-child {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* The headings and the boxes stay in sight while the rows scroll under them */
+.libraryTable th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background-color: var(--surface-default);
+}
+
+.libraryTable th:first-child,
+.libraryTable td:first-child {
+  position: sticky;
+  left: 0;
+  background-color: var(--surface-default);
+}
+
+.libraryTable th:first-child {
+  z-index: 2;
+}
+
+.libraryTable .promptText {
+  width: max-content;
+  min-width: 240px;
+  max-width: 44ch;
+}
+
+.libraryTable .otherText {
+  width: max-content;
+  max-width: 32ch;
+}
+
+.pickerFooter {
+  padding-top: 12px;
+  border-top: 1px solid #e1e3e5;
 }
 
 .message {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 12px;
   padding: 48px 16px;
   text-align: center;
 }
 
-.footer {
+/* On a phone the tools leave the rows too little height, so everything above the footer scrolls */
+@media (max-width: 47.9975em) {
+  .picker.picker {
+    overflow: auto;
+  }
+
+  .libraryTable {
+    flex: 0 0 auto;
+    height: 60vh;
+  }
+
+  .pickerFooter {
+    position: sticky;
+    bottom: calc(-1 * var(--space-5));
+    z-index: 3;
+    padding-bottom: 12px;
+    background-color: var(--surface-default);
+  }
+}
+
+.fields {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.formButtons,
+.sheetFooter {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.formButtons {
+  margin-top: 20px;
+}
+
+.sheet.sheet {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+}
+
+.sheetHeader,
+.sheetFooter {
+  flex: 0 0 auto;
+  padding: 16px 24px;
+}
+
+.sheetHeader {
+  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-top: 12px;
+  gap: 16px;
+  border-bottom: 1px solid #e1e3e5;
+}
+
+.sheetBody {
+  flex: 1 1 auto;
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.sheetFooter {
+  border-top: 1px solid #e1e3e5;
 }

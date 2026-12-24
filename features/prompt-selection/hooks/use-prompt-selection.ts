@@ -4,21 +4,35 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useGraphQL } from '@/lib/graphql-client';
 import { GET_PROMPT_CHOICE, SAVE_PROMPT_CHOICE } from '../api/prompt-selection-queries';
-import type { LibraryRow, PromptChoice, SaveState } from '../types/prompt-selection';
+import type {
+  LibraryRow,
+  PickedPrompt,
+  PickMethod,
+  PromptChoice,
+  PromptWords,
+  SaveState,
+} from '../types/prompt-selection';
+import { addLibrary, addPicks, removeLibrary, removePicks } from '../utils/choice';
 import { saveOneAtATime } from '../utils/one-save-at-a-time';
-import { dropLibraryPicks, editPick, picksInUse, tickPrompts, untickPrompts } from '../utils/picks';
+import { editPick, makeOwnPrompt, picksInUse } from '../utils/picks';
+import { readTypedPrompts } from '../utils/typed-prompts';
 
 const SAVE_PAUSE_MS = 3000;
 const NOTHING_CHOSEN: PromptChoice = { libraryIds: [], picks: [] };
 const LOAD_FAILED = "The libraries and prompts saved for this evaluation couldn't be loaded.";
 const SAVE_FAILED = "Your prompts couldn't be saved. Please try again.";
 
+type SavedChoice = {
+  testDatasetIds: string[];
+  pickedPrompts: PickedPrompt[];
+  configuration?: { pastedTestCases?: string } | null;
+};
 type Unsaved = { auditId: string; choice: PromptChoice };
 
 /**
  * Docs: ../architecture.md
  *
- * The libraries and picked prompts of one evaluation: loaded once, changed on the page, and saved
+ * The libraries and selected prompts of one evaluation: loaded once, changed on the page, and saved
  * together a moment after the last change. Nothing else in the app writes them.
  *
  * Until the saved choice has loaded, nothing can be changed or saved, so a failed load can never
@@ -39,6 +53,8 @@ export function usePromptSelection({ auditId, orgId }: { auditId: string | null;
     auditId,
     request,
     hasNowhereToGo: false,
+    // Prompts typed on an older page, saved as text: that text goes once they are saved as picks
+    hasOldText: false,
     problem: null as string | null,
   });
   latest.current = { ...latest.current, isReady, auditId, request };
@@ -46,8 +62,10 @@ export function usePromptSelection({ auditId, orgId }: { auditId: string | null;
   const [saver] = useState(() =>
     saveOneAtATime<Unsaved>(
       async (unsaved) => {
-        const problem = await sendChoice(latest.current.request, orgId, unsaved);
+        const { request: send, hasOldText } = latest.current;
+        const problem = await sendChoice(send, orgId, unsaved, hasOldText);
         latest.current.problem = problem;
+        latest.current.hasOldText = hasOldText && problem !== null;
         setSaveError(problem);
         return problem === null;
       },
@@ -60,12 +78,13 @@ export function usePromptSelection({ auditId, orgId }: { auditId: string | null;
   const load = useQuery({
     queryKey: ['promptChoice', orgId, auditId],
     queryFn: async () => {
-      const answer = await request<{
-        audit: { testDatasetIds: string[]; pickedPrompts: PromptChoice['picks'] } | null;
-      }>(GET_PROMPT_CHOICE, { auditId }, { organization: orgId });
+      const answer = await request<{ audit: SavedChoice | null }>(
+        GET_PROMPT_CHOICE,
+        { auditId },
+        { organization: orgId }
+      );
       if (!answer.audit) throw new Error('Evaluation did not load');
-      const libraryIds = answer.audit.testDatasetIds;
-      return { libraryIds, picks: picksInUse(answer.audit.pickedPrompts, libraryIds) };
+      return answer.audit;
     },
     enabled: isAuthenticated && !isNew,
     staleTime: Infinity,
@@ -76,8 +95,10 @@ export function usePromptSelection({ auditId, orgId }: { auditId: string | null;
 
   useEffect(() => {
     if (!load.data || latest.current.isReady) return;
-    latest.current.choice = load.data;
-    setChoice(load.data);
+    const loaded = toChoice(load.data);
+    latest.current.choice = loaded;
+    latest.current.hasOldText = Boolean(load.data.configuration?.pastedTestCases);
+    setChoice(loaded);
     setIsReady(true);
   }, [load.data]);
 
@@ -87,6 +108,7 @@ export function usePromptSelection({ auditId, orgId }: { auditId: string | null;
       const { isReady: canChange, auditId: id, choice: now } = latest.current;
       if (!canChange) return;
       const changed = next(now);
+      if (changed === now) return;
       latest.current.choice = changed;
       setChoice(changed);
       if (id) saver.schedule({ auditId: id, choice: changed });
@@ -128,24 +150,17 @@ export function usePromptSelection({ auditId, orgId }: { auditId: string | null;
 
   const actions = useMemo(
     () => ({
-      addLibrary: (id: string) =>
-        change(({ libraryIds, picks }) => ({
-          libraryIds: libraryIds.includes(id) ? libraryIds : [...libraryIds, id],
-          picks,
-        })),
-      removeLibrary: (id: string) =>
-        change(({ libraryIds, picks }) => ({
-          libraryIds: libraryIds.filter((chosen) => chosen !== id),
-          picks: dropLibraryPicks(picks, id),
-        })),
-      tick: (id: string, rows: LibraryRow[], limit: number) =>
-        change((now) => ({ ...now, picks: tickPrompts(now.picks, id, rows, limit) })),
-      untick: (id: string, rowKeys: string[]) =>
-        change((now) => ({ ...now, picks: untickPrompts(now.picks, id, rowKeys) })),
-      edit: (id: string, rowKey: string, words: Parameters<typeof editPick>[3]) =>
+      addLibrary: (id: string) => change((now) => addLibrary(now, id)),
+      removeLibrary: (id: string) => change((now) => removeLibrary(now, id)),
+      tick: (id: string, rows: LibraryRow[], limit: number, method?: PickMethod | null) =>
+        change((now) => addPicks(now, id, rows, limit, method)),
+      /** Remove selected prompts of one library, or of the person's own when `id` is null. */
+      untick: (id: string | null, rowKeys: string[]) =>
+        change((now) => removePicks(now, id, rowKeys)),
+      edit: (id: string | null, rowKey: string, words: PromptWords) =>
         change((now) => ({ ...now, picks: editPick(now.picks, id, rowKey, words) })),
-      clearPicks: (id: string) =>
-        change((now) => ({ ...now, picks: dropLibraryPicks(now.picks, id) })),
+      addOwn: (words: PromptWords) =>
+        change((now) => ({ ...now, picks: [...now.picks, makeOwnPrompt(words)] })),
       /** Save what isn't saved yet, without waiting; answers whether everything is saved. */
       flush: (id: string | null = latest.current.auditId) => {
         if (id) sendEarlierChoice(id);
@@ -178,16 +193,35 @@ export function usePromptSelection({ auditId, orgId }: { auditId: string | null;
 
 export type PromptSelection = ReturnType<typeof usePromptSelection>;
 
+/** What was saved, with prompts typed on an older page as prompts of the person's own. */
+function toChoice({ testDatasetIds, pickedPrompts, configuration }: SavedChoice): PromptChoice {
+  const picks = picksInUse(pickedPrompts, testDatasetIds);
+  // The text can outlive the save that turned it into picks, so what is there already isn't added
+  const isThere = ({ testInput }: PromptWords) =>
+    picks.some((pick) => pick.datasetId === null && pick.testInput === testInput);
+  const typed = readTypedPrompts(configuration?.pastedTestCases ?? '').filter(
+    (words) => !isThere(words)
+  );
+  return { libraryIds: testDatasetIds, picks: [...typed.map(makeOwnPrompt), ...picks] };
+}
+
 /** Send one save; answers what went wrong in words for the person, or null when it is saved. */
 async function sendChoice(
   request: ReturnType<typeof useGraphQL>['request'],
   orgId: string,
-  { auditId, choice }: Unsaved
+  { auditId, choice }: Unsaved,
+  clearOldText: boolean
 ): Promise<string | null> {
+  const input = {
+    auditId,
+    testDatasetIds: choice.libraryIds,
+    pickedPrompts: choice.picks,
+    ...(clearOldText && { configuration: { pastedTestCases: '' } }),
+  };
   try {
     const answer = await request<{ updateAudit: { success: boolean; message: string } }>(
       SAVE_PROMPT_CHOICE,
-      { input: { auditId, testDatasetIds: choice.libraryIds, pickedPrompts: choice.picks } },
+      { input },
       { organization: orgId }
     );
     const { success, message } = answer.updateAudit;

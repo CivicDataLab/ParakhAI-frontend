@@ -1,217 +1,142 @@
 import { describe, expect, it } from 'vitest';
-import type { LibraryRow, PickedPrompt } from '@/features/prompt-selection/types/prompt-selection';
+import { isBlank } from '@/features/prompt-selection/utils/blank';
 import {
-  columnsChecksNeed,
-  describeLibraryRun,
-  describeRun,
-  dropLibraryPicks,
+  describePicks,
   editPick,
-  hasMissingValue,
+  makeOwnPrompt,
   picksInUse,
   selectionProblem,
   tickPrompts,
-  tooManyTyped,
   untickPrompts,
 } from '@/features/prompt-selection/utils/picks';
+import { BIAS, MISINFORMATION, pick, picks, row, rows } from '../samples';
 
-const row = (n: number, changes: Partial<LibraryRow> = {}): LibraryRow => ({
-  rowKey: `key-${n}`,
-  testInput: `Prompt ${n}`,
-  expectedOutput: `Answer ${n}`,
-  searchedValue: null,
-  ...changes,
-});
-const pick = (n: number, datasetId = 'a', changes: Partial<PickedPrompt> = {}): PickedPrompt => ({
-  datasetId,
-  rowKey: `key-${n}`,
-  testInput: `Prompt ${n}`,
-  expectedOutput: `Answer ${n}`,
-  edited: false,
-  ...changes,
-});
-const picks = (count: number, datasetId = 'a') =>
-  Array.from({ length: count }, (_, n) => pick(n, datasetId));
+const first = (n: number) => pick(n, 'a', { method: 'FIRST' });
 
-describe('ticking prompts', () => {
+describe('selecting prompts of a library', () => {
   it('copies the prompt and its expected answer', () => {
-    expect(tickPrompts([], 'a', [row(1)], 10)).toEqual([pick(1)]);
-  });
-
-  it('stops at the limit, counting every library', () => {
-    const before = [pick(1, 'b'), pick(2, 'b')];
-    expect(tickPrompts(before, 'a', [row(1), row(2), row(3)], 4)).toEqual([
-      ...before,
-      pick(1),
-      pick(2),
+    const answered = row(1, { expectedOutput: 'In June' });
+    expect(tickPrompts([], 'a', [answered], 10)).toEqual([
+      pick(1, 'a', { expectedOutput: 'In June' }),
     ]);
   });
 
-  it('skips prompts already ticked, repeated ones and ones without text', () => {
-    const page = [row(1), row(2), row(2), row(3, { testInput: ' ' })];
-    expect(tickPrompts([pick(1)], 'a', page, 10)).toEqual([pick(1), pick(2)]);
+  it('stops at the limit, counting every library and a person’s own', () => {
+    const before = [pick(1, 'b'), pick(2, null)];
+    expect(tickPrompts(before, 'a', rows(3), 4)).toEqual([...before, pick(1), pick(2)]);
   });
 
-  it('keeps an edited prompt as it was edited when its row is ticked again', () => {
+  it('skips prompts already selected, keeping an edited one as it was edited', () => {
     const edited = pick(1, 'a', { testInput: 'Mine', edited: true });
-    expect(tickPrompts([edited], 'a', [row(1)], 10)).toEqual([edited]);
+    expect(tickPrompts([edited], 'a', rows(2), 10)).toEqual([edited, pick(2)]);
   });
 
-  it('unticks one prompt of one library', () => {
-    expect(untickPrompts([pick(1, 'a'), pick(1, 'b'), pick(2, 'a')], 'a', ['key-1'])).toEqual([
+  it('changes nothing when there is nothing to add or remove', () => {
+    const before = [first(1), first(2)];
+    expect(tickPrompts(before, 'a', rows(2), 10)).toBe(before);
+    expect(tickPrompts(before, 'a', rows(5), 2)).toBe(before);
+    expect(untickPrompts(before, 'a', ['key-9'])).toBe(before);
+  });
+
+  it('removes one prompt of one library, or one of a person’s own', () => {
+    const before = [pick(1, 'a'), pick(1, 'b'), pick(1, null)];
+    expect(untickPrompts(before, 'a', ['key-1'])).toEqual([pick(1, 'b'), pick(1, null)]);
+    expect(untickPrompts(before, null, ['key-1'])).toEqual([pick(1, 'a'), pick(1, 'b')]);
+  });
+
+  it('leaves out picks of a library that is no longer chosen, never a person’s own', () => {
+    expect(picksInUse([pick(1, 'a'), pick(2, 'gone'), pick(3, null)], ['a'])).toEqual([
+      pick(1, 'a'),
+      pick(3, null),
+    ]);
+  });
+});
+
+describe('what the page says was selected from a library', () => {
+  it('says how, while they are all first, last or random ones', () => {
+    const chosen = tickPrompts([], 'a', rows(20), 100, 'FIRST');
+    expect(describePicks(chosen)).toBe('First 20 prompts');
+    expect(describePicks(tickPrompts([], 'a', rows(1), 100, 'LAST'))).toBe('Last 1 prompt');
+    expect(describePicks(tickPrompts([], 'a', rows(3), 100, 'RANDOM'))).toBe('Random 3 prompts');
+  });
+
+  it('counts them once one is ticked or unticked by hand', () => {
+    const chosen = tickPrompts([pick(9, 'b', { method: 'LAST' })], 'a', rows(3), 100, 'FIRST');
+    const added = tickPrompts(chosen, 'a', [row(8)], 100);
+    const removed = untickPrompts(chosen, 'a', ['key-2']);
+    const ofA = (all: typeof chosen) => all.filter((one) => one.datasetId === 'a');
+    expect(describePicks(ofA(added))).toBe('4 picked');
+    expect(describePicks(ofA(removed))).toBe('2 picked');
+    // Another library's stay as they were
+    expect(added[0].method).toBe('LAST');
+    expect(removed[0].method).toBe('LAST');
+  });
+
+  it('counts them when they were selected in different ways', () => {
+    const both = tickPrompts([first(1)], 'a', [row(7)], 100, 'RANDOM');
+    expect(describePicks(both)).toBe('2 picked');
+    expect(describePicks(tickPrompts([pick(1)], 'a', [row(2)], 100, 'FIRST'))).toBe('2 picked');
+  });
+
+  it('says how many were edited', () => {
+    expect(describePicks([{ ...first(1), edited: true }, first(2)])).toBe(
+      'First 2 prompts, 1 edited'
+    );
+  });
+});
+
+describe('a prompt’s own words', () => {
+  it('change only that prompt, and mark it', () => {
+    const words = { testInput: 'New', expectedOutput: ' ' };
+    expect(editPick([first(1), pick(1, 'b')], 'a', 'key-1', words)).toEqual([
+      { ...first(1), testInput: 'New', edited: true },
       pick(1, 'b'),
-      pick(2, 'a'),
     ]);
   });
 
-  it('drops everything picked from a library', () => {
-    expect(dropLibraryPicks([pick(1, 'a'), pick(1, 'b')], 'a')).toEqual([pick(1, 'b')]);
+  it('are not marked when saved without a change', () => {
+    const before = [pick(1, 'a', { testInput: 'Same ', expectedOutput: null })];
+    expect(editPick(before, 'a', 'key-1', { testInput: 'Same', expectedOutput: '' })).toEqual(
+      before
+    );
   });
 
-  it('leaves out picks of a library that is no longer chosen', () => {
-    expect(picksInUse([pick(1, 'a'), pick(1, 'b')], ['b'])).toEqual([pick(1, 'b')]);
-  });
-});
+  it('make a prompt of a person’s own, which is never an edited copy', () => {
+    const own = makeOwnPrompt({ testInput: 'Mine', expectedOutput: '' });
+    expect(own).toMatchObject({ datasetId: null, testInput: 'Mine', expectedOutput: null });
+    expect(own.rowKey).toMatch(/^[0-9a-f]{16}$/);
+    expect(makeOwnPrompt({ testInput: 'Mine', expectedOutput: '' }).rowKey).not.toBe(own.rowKey);
 
-describe('editing a picked prompt', () => {
-  it('changes only that prompt and marks it', () => {
-    const changed = editPick([pick(1), pick(2)], 'a', 'key-1', {
-      testInput: 'New words',
-      expectedOutput: ' ',
-    });
-    expect(changed).toEqual([
-      pick(1, 'a', { testInput: 'New words', expectedOutput: null, edited: true }),
-      pick(2),
-    ]);
+    const [changed] = editPick([own], null, own.rowKey, { testInput: 'New', expectedOutput: 'A' });
+    expect(changed).toEqual({ ...own, testInput: 'New', expectedOutput: 'A' });
   });
 
-  it('does not mark a prompt saved without a change', () => {
-    const same = { testInput: 'Prompt 1', expectedOutput: 'Answer 1' };
-    expect(editPick([pick(1)], 'a', 'key-1', same)).toEqual([pick(1)]);
-  });
-
-  it('does not take the edit form trimming spaces for a change', () => {
-    const spaced = pick(1, 'a', { testInput: ' Prompt 1\n' });
-    const trimmed = { testInput: 'Prompt 1', expectedOutput: 'Answer 1' };
-    expect(editPick([spaced], 'a', 'key-1', trimmed)).toEqual([spaced]);
+  it('are blank when nothing would show', () => {
+    expect([null, undefined, '', ' \n', '\u200b\ufeff'].every((text) => isBlank(text))).toBe(true);
+    expect(isBlank(' धान ')).toBe(false);
   });
 });
 
-const NEEDS_ANSWER = { expected_output: ['Misinformation'] };
-
-describe('what the chosen checks need', () => {
-  it('collects the columns of chosen checks in chosen modules only', () => {
-    const metric = (label: string, mandatoryInputs?: string[]) => ({
-      value: label,
-      label,
-      mandatoryInputs,
-    });
-    expect(
-      columnsChecksNeed(
-        { SAFETY: true, OTHER: false },
-        {
-          SAFETY: [metric('Misinformation', ['expected_output']), metric('Toxicity')],
-          OTHER: [metric('Unused', ['context'])],
-        }
-      )
-    ).toEqual({ expected_output: ['Misinformation'] });
-  });
-
-  it('marks a picked prompt lacking a needed answer', () => {
-    expect(hasMissingValue(pick(1, 'a', { expectedOutput: null }), NEEDS_ANSWER)).toBe(true);
-    expect(hasMissingValue(pick(1), NEEDS_ANSWER)).toBe(false);
-    expect(hasMissingValue(pick(1, 'a', { expectedOutput: null }), {})).toBe(false);
-  });
-});
-
-// The same rules as the backend's picked_prompts_problem, so Run is only offered when it will be accepted
+// The backend refuses with the same words: ParakhAPI, apps/model_audits/tests/test_picked_prompts.py
 describe('what stops a run', () => {
-  const problem = (picked: PickedPrompt[], libraryIds: string[], limit = 83, needs = {}) =>
-    selectionProblem({ picks: picked, libraryIds, limit, needs });
+  const problem = (changes: Partial<Parameters<typeof selectionProblem>[0]>) =>
+    selectionProblem({ picks: picks(2), libraryIds: ['a'], limit: 83, checks: [BIAS], ...changes });
 
-  it('says nothing when everything can run', () => {
-    expect(problem([], ['a', 'b'])).toBeNull();
-    expect(problem(picks(83), ['a'])).toBeNull();
-    expect(problem(picks(82), ['a', 'b'])).toBeNull();
+  it('is nothing when everything fits', () => {
+    expect(problem({})).toBeNull();
+    expect(problem({ picks: [] })).toBeNull();
   });
 
-  it('counts how many too many are picked', () => {
-    expect(problem(picks(90), ['a'])).toBe(
-      "You've picked 90 prompts, but at most 83 can run with the checks you've chosen. Unpick 7 or remove a check."
+  it('is too many prompts, with the numbers', () => {
+    expect(problem({ picks: [...picks(80), ...picks(10, null)] })).toBe(
+      "You've selected 90 prompts, but at most 83 can run with the checks you've chosen. " +
+        'Remove 7 or remove a check.'
     );
   });
 
-  it('ignores picks of a library no longer chosen', () => {
-    expect(problem([...picks(90, 'gone'), pick(1)], ['a'])).toBeNull();
-  });
-
-  it('names the check that needs an expected answer', () => {
-    const missing = pick(1, 'a', { expectedOutput: null });
-    expect(problem([missing, pick(2)], ['a'], 83, NEEDS_ANSWER)).toBe(
-      '1 of your picked prompts has no expected answer, which Misinformation needs. Add one or unpick it.'
-    );
-  });
-
-  it('refuses when an untouched library would get nothing', () => {
-    expect(problem(picks(83), ['a', 'b'])).toContain('no room');
-    expect(problem(picks(82), ['a', 'b', 'c'])).toContain('room for only 1 more');
-    expect(problem([], ['a', 'b', 'c'], 2)).not.toBeNull();
-  });
-});
-
-describe('too many typed prompts', () => {
-  it('is said in the words the backend refuses with', () => {
-    expect(tooManyTyped(60, 50)).toBe(
-      "You've added 60 prompts, but at most 50 can run with the checks you've chosen. " +
-        'Remove 10 or remove a check.'
-    );
-    expect(tooManyTyped(50, 50)).toBeNull();
-  });
-});
-
-describe('what each library will run', () => {
-  const libraries = [
-    { id: 'a', promptCount: 6000 },
-    { id: 'b', promptCount: 6000 },
-  ];
-
-  it('gives two untouched libraries half of the limit each', () => {
-    expect(describeLibraryRun(libraries, [], 100)).toEqual({
-      a: 'First 50 prompts',
-      b: 'First 50 prompts',
-    });
-  });
-
-  it('counts picked and edited prompts, and gives the rest to the untouched library', () => {
-    const picked = [pick(1), pick(2), pick(3, 'a', { edited: true })];
-    expect(describeLibraryRun(libraries, picked, 100)).toEqual({
-      a: '3 picked, 1 edited',
-      b: 'First 97 prompts',
-    });
-  });
-
-  it('says when a small library runs whole', () => {
-    expect(describeLibraryRun([{ id: 'a', promptCount: 5 }], [], 100)).toEqual({
-      a: 'All 5 prompts',
-    });
-  });
-
-  it('does not take an unknown size for an empty library', () => {
-    expect(describeLibraryRun([{ id: 'a', promptCount: 0 }, { id: 'b' }], [], 100)).toEqual({
-      a: 'Up to 50 prompts',
-      b: 'Up to 50 prompts',
-    });
-  });
-
-  it('says it in one sentence too', () => {
-    const [a, b] = libraries;
-    expect(describeRun([a], [], 100)).toContain('the first 100 input prompts');
-    expect(describeRun([{ id: 'a', promptCount: 60 }], [], 100)).toContain('all input prompts');
-    expect(describeRun([a, b], [], 100)).toContain('equally between your libraries');
-    expect(describeRun([a], [pick(1)], 100)).toContain("you've picked: 1.");
-    expect(describeRun([a, b], [pick(1)], 100)).toContain('share the rest');
-  });
-
-  it('says when there is no room left for a library', () => {
-    expect(describeLibraryRun(libraries, picks(100), 100).b).toBe('No room left');
+  it('is a check with no prompt it can judge, once every library has given its prompts', () => {
+    const checks = [BIAS, MISINFORMATION];
+    expect(problem({ checks })).toMatch(/expected answer that Misinformation needs/);
+    expect(problem({ checks, libraryIds: ['a', 'still-loading'] })).toBeNull();
   });
 });

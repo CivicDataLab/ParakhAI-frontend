@@ -3,6 +3,7 @@ import { TooltipProvider } from '@radix-ui/react-tooltip';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PickedPrompt } from '@/features/prompt-selection/types/prompt-selection';
 import NewEvaluationContent from '@/app/[locale]/dashboard/ai-maker/[orgId]/evaluations/components/NewEvaluationContent';
+import { pick, picks } from '@/testing/features/prompt-selection/samples';
 import { act, fireEvent, render, screen, waitFor, within } from '@/testing/utils';
 
 // The evaluation page with a saved draft, from opening it to running or leaving it. Only the network,
@@ -26,32 +27,34 @@ vi.mock('@/app/[locale]/dashboard/ai-maker/[orgId]/OrganizationContext', () => (
   useOrganization: () => ({ organization: { name: 'Acme' } }),
 }));
 
-const pick = (n: number, datasetId = 'a'): PickedPrompt => ({
-  datasetId,
-  rowKey: `key-${n}`,
-  testInput: `Prompt ${n}`,
-  expectedOutput: null,
-  edited: false,
-});
 const library = (id: string, title: string) => ({
   id,
   title,
   description: '',
   promptMetadata: { domain: 'AGRICULTURE' },
-  resources: [
-    {
-      id: `file-${id}`,
-      name: 'file',
-      noOfEntries: 6000,
-      schema: [{ fieldName: 'test_input', format: 'STRING' }],
-    },
-  ],
+  resources: [{ id: `file-${id}`, noOfEntries: 6000 }],
 });
 const LIBRARIES = [library('a', 'Farming'), library('b', 'Health'), library('c', 'Law')];
 
-type Choice = { testDatasetIds: string[]; pickedPrompts: PickedPrompt[] } | null;
+/** 30 prompts per library; only those of "Health" have expected answers. */
+const rowsOf = (datasetId: string) => ({
+  status: 'OK',
+  columns: ['test_input', 'expected_output'],
+  promptColumn: 'test_input',
+  expectedOutputColumn: 'expected_output',
+  hasMore: false,
+  items: Array.from({ length: 30 }, (_, n) => ({
+    rowKey: `key-${n + 1}`,
+    values: [`Prompt ${n + 1}`, datasetId === 'b' ? 'Yes' : null],
+  })),
+});
+
+type Choice = {
+  testDatasetIds: string[];
+  pickedPrompts: PickedPrompt[];
+  configuration?: { pastedTestCases: string };
+} | null;
 let choice: Choice;
-let pasted: string;
 let needed: string[];
 let answers: Record<string, () => unknown>;
 
@@ -70,7 +73,7 @@ const DRAFT = () => ({
   modules: ['SAFETY'],
   metrics: ['TOXICITY'],
   testDatasetIds: ['stale'],
-  configuration: { pastedTestCases: pasted },
+  configuration: { auditorName: 'Asha' },
   createdAt: null,
   completedAt: null,
 });
@@ -125,8 +128,7 @@ async function expectRunBlocked() {
 
 describe('an evaluation with chosen libraries', () => {
   beforeEach(() => {
-    choice = { testDatasetIds: ['a', 'b'], pickedPrompts: [pick(1)] };
-    pasted = '';
+    choice = { testDatasetIds: ['a', 'b'], pickedPrompts: [pick(1), pick(1, 'b')] };
     needed = [];
     searchParams = new URLSearchParams({ auditId: '7' });
     answers = { ...ANSWERS };
@@ -137,21 +139,45 @@ describe('an evaluation with chosen libraries', () => {
     request.mockReset();
     request.mockImplementation(async (query: string, variables: { datasetId?: string }) => {
       const name = nameOf(query);
+      if (answers[name]) return answers[name]();
       if (name === 'GetPromptLibrary') {
         return { promptDataset: LIBRARIES.find(({ id }) => id === variables.datasetId) ?? null };
       }
-      return (answers[name] ?? (() => ({})))();
+      return name === 'GetPromptLibraryRows'
+        ? { promptDatasetRows: rowsOf(variables.datasetId ?? '') }
+        : {};
     });
   });
 
-  it('opens with every saved library ticked and what each will run', async () => {
+  it('opens with every saved library ticked and what is picked from each', async () => {
     await open();
     expect(within(await line('Farming')).getByText('1 picked')).toBeInTheDocument();
-    expect(within(await line('Health')).getByText('First 249 prompts')).toBeInTheDocument();
+    expect(within(await line('Health')).getByText('1 picked')).toBeInTheDocument();
     expect(await tickBox('Farming')).toBeChecked();
     expect(await tickBox('Health')).toBeChecked();
     expect(await tickBox('Law')).not.toBeChecked();
+    expect(screen.getByText('2 of 250 prompts selected')).toBeInTheDocument();
     expect(operations()).not.toContain('SavePromptChoice');
+  });
+
+  it('starts a library that is only ticked with its first 20 prompts, and runs them', async () => {
+    await open();
+    await line('Farming');
+    fireEvent.click(await tickBox('Law'));
+    expect(await within(await line('Law')).findByText('First 20 prompts')).toBeInTheDocument();
+    fireEvent.click(runButton());
+    await waitFor(() => expect(sent('RunAudit')).toHaveLength(1));
+    const { testDatasetIds, pickedPrompts } = sent('SavePromptChoice').at(-1);
+    expect(testDatasetIds).toEqual(['a', 'b', 'c']);
+    expect(pickedPrompts.slice(2)).toEqual(picks(20, 'c', { method: 'FIRST' }));
+  });
+
+  it('does not run while a library has given no prompts yet', async () => {
+    answers.GetPromptLibraryRows = () => new Promise(() => {});
+    choice = { testDatasetIds: ['a', 'b'], pickedPrompts: [pick(1)] };
+    await open();
+    expect(within(await line('Health')).getByText('Loading prompts…')).toBeInTheDocument();
+    await expectRunBlocked();
   });
 
   it('lets several libraries be ticked, and asks before dropping picks', async () => {
@@ -168,25 +194,21 @@ describe('an evaluation with chosen libraries', () => {
     await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Farming' })).toBeNull());
   });
 
-  it('runs exactly what the page shows: saves it first, and sends no pasted prompts', async () => {
-    pasted = 'An old pasted prompt';
+  it('runs exactly what the page shows: saves it first', async () => {
     await open();
     await line('Farming');
     fireEvent.click(runButton());
     await waitFor(() => expect(sent('RunAudit')).toHaveLength(1));
 
     expect(sent('SavePromptChoice')).toEqual([
-      { auditId: '7', testDatasetIds: ['a', 'b'], pickedPrompts: [pick(1)] },
+      { auditId: '7', testDatasetIds: ['a', 'b'], pickedPrompts: [pick(1), pick(1, 'b')] },
     ]);
-    expect(sent('RunAudit')[0]).toEqual({
-      auditId: '7',
-      customTestInputs: null,
-      onlyCustomPrompts: false,
-    });
+    expect(sent('RunAudit')[0]).toEqual({ auditId: '7' });
     expect(operations().indexOf('SavePromptChoice')).toBeLessThan(operations().indexOf('RunAudit'));
     // Libraries are written in one place only
     expect(sent('UpdateAudit')[0]).not.toHaveProperty('testDatasetIds');
     expect(sent('UpdateAudit')[0].configuration).not.toHaveProperty('selectedPromptDatasetIds');
+    expect(sent('UpdateAudit')[0].configuration).not.toHaveProperty('pastedTestCases');
   });
 
   it('does not run when the choice could not be saved', async () => {
@@ -198,31 +220,47 @@ describe('an evaluation with chosen libraries', () => {
     expect(sent('RunAudit')).toEqual([]);
   });
 
-  it('runs pasted prompts alone, then the libraries again after a refusal', async () => {
-    pasted = 'Hello, Hi';
-    answers.RunAudit = () => ({ runAudit: { success: false, message: 'Not now', audit: null } });
+  it('runs a person’s own prompts together with a library’s', async () => {
     await open();
     await line('Farming');
-    fireEvent.click(screen.getByRole('radio', { name: /Add your own prompts/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add your own prompt' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: /^Prompt/ }), {
+      target: { value: 'Rice, wheat or maize?' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add prompt' }));
+    expect(await screen.findByText('Your own prompt')).toBeInTheDocument();
     fireEvent.click(runButton());
     await waitFor(() => expect(sent('RunAudit')).toHaveLength(1));
-    expect(sent('RunAudit')[0]).toMatchObject({ onlyCustomPrompts: true });
-    expect(sent('RunAudit')[0].customTestInputs).toContain('Hello');
+    expect(sent('SavePromptChoice').at(-1).pickedPrompts).toEqual([
+      pick(1),
+      pick(1, 'b'),
+      expect.objectContaining({ datasetId: null, testInput: 'Rice, wheat or maize?' }),
+    ]);
+  });
 
-    fireEvent.click(screen.getByRole('radio', { name: /Select prompt libraries/ }));
-    await waitFor(() => expect(runButton()).not.toHaveAttribute('aria-disabled', 'true'));
+  it('runs a person’s own prompts alone', async () => {
+    choice = { testDatasetIds: [], pickedPrompts: [pick(1, null)] };
+    await open();
+    await screen.findByText('Your own prompt');
     fireEvent.click(runButton());
-    await waitFor(() => expect(sent('RunAudit')).toHaveLength(2));
-    expect(sent('SavePromptChoice').at(-1).testDatasetIds).toEqual(['a', 'b']);
+    await waitFor(() => expect(sent('RunAudit')).toHaveLength(1));
+  });
+
+  it('does not run when nothing is selected', async () => {
+    choice = { testDatasetIds: [], pickedPrompts: [] };
+    await open();
+    expect(await screen.findByText('Please select or add at least one prompt.')).toBeVisible();
+    expect(runButton()).toHaveAttribute('aria-disabled', 'true');
+    await expectRunBlocked();
   });
 
   it('blocks a run with more picks than can run', async () => {
     choice = {
       testDatasetIds: ['a'],
-      pickedPrompts: Array.from({ length: 251 }, (_, n) => pick(n)),
+      pickedPrompts: picks(251),
     };
     await open();
-    expect(await screen.findByText(/Unpick 1 or remove a check/)).toBeInTheDocument();
+    expect(await screen.findByText(/Remove 1 or remove a check/)).toBeInTheDocument();
     await expectRunBlocked();
   });
 
@@ -236,37 +274,42 @@ describe('an evaluation with chosen libraries', () => {
     expect(sent('SavePromptChoice')).toEqual([]);
   });
 
-  it('blocks a run with a picked prompt that lacks an answer a check needs', async () => {
+  it('leaves prompts without an answer out of a check that needs one, and still runs', async () => {
+    needed = ['expected_output'];
+    choice = {
+      testDatasetIds: ['a', 'b'],
+      pickedPrompts: [pick(1), pick(1, 'b', { expectedOutput: 'Yes' })],
+    };
+    await open();
+    expect(await screen.findByText('Toxicity: 1')).toBeInTheDocument();
+    fireEvent.click(runButton());
+    await waitFor(() => expect(sent('RunAudit')).toHaveLength(1));
+  });
+
+  it('blocks a run in which a check would get no prompts', async () => {
     needed = ['expected_output'];
     choice = { testDatasetIds: ['a'], pickedPrompts: [pick(1)] };
     await open();
     expect(
-      await screen.findByText(/1 of your picked prompts has no expected answer/)
+      await screen.findByText(/None of your prompts has the expected answer that Toxicity needs/)
     ).toBeVisible();
     await expectRunBlocked();
   });
 
-  it('blocks a run with an untouched library that lacks what a check needs', async () => {
-    needed = ['expected_output'];
-    choice = { testDatasetIds: ['a'], pickedPrompts: [] };
-    await open();
-    expect(await screen.findByText(/has no expected answers, which Toxicity needs/)).toBeVisible();
-    await expectRunBlocked();
-  });
-
-  it('runs a library that could not be loaded only if prompts are picked from it', async () => {
+  it('runs a library whose name could not be loaded', async () => {
     choice = { testDatasetIds: ['gone'], pickedPrompts: [pick(1, 'gone')] };
-    const { unmount } = await open();
-    await screen.findByText(/details couldn't be loaded/);
+    await open();
+    await screen.findByText(/name couldn't be loaded/);
     fireEvent.click(runButton());
     await waitFor(() => expect(sent('RunAudit')).toHaveLength(1));
-    unmount();
+  });
 
-    request.mockClear();
-    choice = { testDatasetIds: ['a', 'gone'], pickedPrompts: [pick(1)] };
+  it('lets no more libraries be ticked once no more prompts fit', async () => {
+    choice = { testDatasetIds: ['a'], pickedPrompts: picks(250) };
     await open();
-    await screen.findByText(/details couldn't be loaded/);
-    await expectRunBlocked();
+    await line('Farming');
+    expect(await tickBox('Law')).toBeDisabled();
+    expect(await tickBox('Farming')).toBeEnabled();
   });
 
   it('keeps the keyboard on the library just ticked', async () => {
@@ -278,14 +321,15 @@ describe('an evaluation with chosen libraries', () => {
     expect(await tickBox('Law')).toHaveFocus();
   });
 
-  it('shows and sends a typed prompt whole, commas and all', async () => {
-    pasted = '"Rice, wheat or maize?", "Maize"';
+  it('opens an older draft with its typed prompts beside its libraries', async () => {
+    const configuration = { pastedTestCases: '"Rice, wheat or maize?", "Maize"' };
+    choice = { testDatasetIds: ['a'], pickedPrompts: [pick(1)], configuration };
     await open();
-    fireEvent.click(screen.getByRole('radio', { name: /Add your own prompts/ }));
     expect(await screen.findByText('Rice, wheat or maize?')).toBeInTheDocument();
     fireEvent.click(runButton());
     await waitFor(() => expect(sent('RunAudit')).toHaveLength(1));
-    expect(sent('RunAudit')[0].customTestInputs).toBe(pasted);
+    expect(sent('SavePromptChoice')[0].pickedPrompts).toHaveLength(2);
+    expect(sent('SavePromptChoice')[0].configuration).toEqual({ pastedTestCases: '' });
   });
 
   it.each([
@@ -388,22 +432,6 @@ describe('an evaluation with chosen libraries', () => {
     expect(sent('UpdateAudit')[0]).toMatchObject({ auditId: '9', name: 'Mine' });
   });
 
-  it.each([
-    { has: 'typed prompts and no libraries', libraries: [], opensOn: /Add your own prompts/ },
-    { has: 'typed prompts and a library', libraries: ['a'], opensOn: /prompt librar/i },
-  ])('opens a draft with $has on what it would run', async ({ libraries, opensOn }) => {
-    pasted = 'Typed one';
-    choice = { testDatasetIds: libraries, pickedPrompts: [] };
-    render(
-      <TooltipProvider>
-        <NewEvaluationContent orgId="org-1" />
-      </TooltipProvider>
-    );
-    await waitFor(() => expect(operations()).toContain('GetPromptChoice'));
-    await settle();
-    expect(screen.getByRole('radio', { name: opensOn })).toBeChecked();
-  });
-
   it('says why the last run failed on a draft opened again', async () => {
     const failed = { runNumber: 1, answersSaved: 0, failedAt: '2026-12-24T09:30:00Z' };
     answers.GetAudit = () => ({
@@ -415,16 +443,6 @@ describe('an evaluation with chosen libraries', () => {
     expect(screen.getByText(/^Run 1 failed on/)).toBeInTheDocument();
   });
 
-  it('blocks a run with more typed prompts than can run, with the numbers', async () => {
-    pasted = Array.from({ length: 251 }, (_, n) => `Typed ${n}`).join('\n');
-    await open();
-    fireEvent.click(screen.getByRole('radio', { name: /Add your own prompts/ }));
-    expect(
-      await screen.findByText(/You've added 251 prompts, but at most 250 can run/)
-    ).toBeInTheDocument();
-    await expectRunBlocked();
-  });
-
   it('a library that could not be loaded can be removed', async () => {
     choice = { testDatasetIds: ['a', 'gone'], pickedPrompts: [] };
     await open();
@@ -432,6 +450,7 @@ describe('an evaluation with chosen libraries', () => {
     await waitFor(() =>
       expect(screen.queryByRole('listitem', { name: 'Prompt library' })).toBeNull()
     );
+    await within(await line('Farming')).findByText('First 20 prompts');
     fireEvent.click(runButton());
     await waitFor(() => expect(sent('RunAudit')).toHaveLength(1));
     expect(sent('SavePromptChoice').at(-1).testDatasetIds).toEqual(['a']);
@@ -442,7 +461,7 @@ describe('an evaluation with chosen libraries', () => {
     answers.SavePromptChoice = () => new Promise((resolve) => (finish = resolve));
     await open();
     await line('Farming');
-    fireEvent.click(await tickBox('Law'));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Farming' }));
     fireEvent.click(screen.getByRole('button', { name: /Back to List/ }));
     await waitFor(() => expect(sent('SavePromptChoice')).toHaveLength(1));
     await settle();

@@ -2,21 +2,21 @@
 
 ## Overview
 
-Lets a person choose which prompts an evaluation runs: tick one or more CivicDataSpace prompt libraries,
-and optionally pick and edit single prompts from them. It is part of the evaluation page, for makers and for
-evaluators (`app/[locale]/dashboard/ai-maker/[orgId]/evaluations/components/NewEvaluationContent.tsx`), and
+Lets a person put together the prompts an evaluation runs: from one or more CivicDataSpace prompt libraries, and
+prompts of their own, in one selection with one limit (user, 2026-12-24). It is part of the evaluation page, for makers
+and for evaluators (`app/[locale]/dashboard/ai-maker/[orgId]/evaluations/components/NewEvaluationContent.tsx`), and
 talks only to ParakhAPI. The rules about what runs live in the backend, described in its
-`apps/model_audits/architecture.md`; this feature shows the same answer before Run is pressed.
+`apps/model_audits/architecture.md`; this feature shows the same answer, in the same words, before Run is pressed.
 
 ## Submodule map
 
-| Piece                                                           | Triggered by                                              |
-| --------------------------------------------------------------- | --------------------------------------------------------- |
-| The choice and its saving (`hooks/use-prompt-selection.ts`)     | opening the evaluation page                               |
-| The list of chosen libraries (`components/ChosenLibraries.tsx`) | ticking a library in the page's table                     |
-| The picker (`components/PromptPickerDialog.tsx`)                | "Choose prompts" on a library                             |
-| The picked prompts (`components/PickedPromptsTable.tsx`)        | having picked at least one                                |
-| Typed prompts as text (`utils/typed-prompts.ts`)                | "Add your own prompts", and opening a draft that has some |
+| Piece                                                           | Triggered by                                             |
+| --------------------------------------------------------------- | -------------------------------------------------------- |
+| The choice and its saving (`hooks/use-prompt-selection.ts`)     | opening the evaluation page                              |
+| A library's first prompts (`hooks/use-first-prompts.ts`)        | ticking a library in the page's table                    |
+| The chosen libraries (`components/ChosenLibraries.tsx`)         | having ticked at least one                               |
+| The box to choose prompts (`components/PromptPickerDialog.tsx`) | "Choose prompts" on a library                            |
+| The selected prompts (`components/SelectedPrompts.tsx`)         | always there: counts, own prompts, editing, the download |
 
 ---
 
@@ -28,7 +28,7 @@ talks only to ParakhAPI. The rules about what runs live in the backend, describe
 
 ### Purpose
 
-One owner for the libraries and picks. They used to be saved with the rest of the form and restored from three
+One owner for the libraries and every selected prompt. They used to be saved with the rest of the form and restored from three
 places, one of them the browser's storage, and those copies could disagree.
 
 ### Flow (English)
@@ -36,20 +36,28 @@ places, one of them the browser's storage, and those copies could disagree.
 1. Load what was saved, once. Until it has loaded, nothing can be changed or saved.
 2. Show every change at once, and save the whole choice three seconds after the last one.
 3. Send saves one at a time. A change made during a save is sent after it, so an older save never lands last.
-4. Leaving the page or closing the picker saves straight away. Closing the tab with something unsaved asks first.
+4. Leaving the page or closing the box saves straight away. Closing the tab with something unsaved asks first.
 5. Run saves what the page shows and waits; if that fails, nothing runs.
 6. A new evaluation has no id yet: its choice is kept and sent once it has one.
+7. A draft from before this has its person's own prompts saved as text. They open as selected prompts, and the first
+   save clears that text, so they can't come back beside themselves.
 
 ### Helpers
 
 - `utils/one-save-at-a-time.ts` — `saveOneAtATime(save, pauseMs, onState)`: the pause, the order and what is unsaved.
-- `utils/picks.ts` — tick, untick, edit, drop; `selectionProblem` (why it can't run), `describeRun` and
-  `describeLibraryRun` (what will run), `columnsChecksNeed`.
-- `utils/share-out.ts` — `shareOut(limit, available)`, the same split as the backend's `share_out`. Change both together.
+- `utils/choice.ts` — keeps libraries and prompts in step: picking a prompt chooses its library, and removing the last
+  one of a library stops using it.
+- `utils/picks.ts` — tick, untick, reword, a person's own prompt, `describePicks` ("First 20 prompts", "7 picked"), and
+  `selectionProblem` (why it can't run).
+- `utils/check-needs.ts` — how many prompts each check gets, and which check would get none.
+- `utils/typed-prompts.ts` — `readTypedPrompts(text)`, for older drafts.
 
 ### Data contract
 
-Reads and writes `testDatasetIds` and `pickedPrompts` of `updateAudit`. No other code writes either.
+Reads and writes `testDatasetIds` and `pickedPrompts` of `updateAudit`. No other code writes either. A person's own
+prompt has no `datasetId` and a key made up here. `method` is set while a library's picks are its first, last or random
+ones, and cleared for the whole library once one is ticked or unticked by hand. `configuration.pastedTestCases`, the
+older drafts' text, is read once and cleared, never written.
 
 ### Data store
 
@@ -81,40 +89,28 @@ No contract change: the browser never calls CivicDataSpace for this.
 
 ---
 
-## Submodule: the screens
+## Submodule: a library's first prompts
 
 ### Trigger
 
-A library is ticked in the "Select prompt libraries" table.
+A chosen library that nothing is picked from: it was just ticked, or an older draft left it so.
 
 ### Purpose
 
-Shows what each library will run, and lets a person pick, edit and drop prompts.
+Ticking a library is enough to use it: it starts with its first 20 prompts, or fewer when it or the room left is
+smaller (user, 2026-12-24). They are ordinary picks, so a person sees them, and can reword, remove or download them.
 
 ### Flow (English)
 
-1. Each chosen library has a line: how many of its first prompts will run, or how many were picked.
-2. "Choose prompts" opens the picker: ten rows a page (up to a hundred), a search in the prompt or one other text
-   column, a box per prompt and one for the whole page. Ticks stay when the page or the search changes.
-3. At the limit, no more can be ticked, and the picker says why.
-4. Picked prompts are listed below the libraries, each with Edit and Remove, marked "Edited" once changed, and
-   marked when a check needs an answer it lacks.
-5. "Use the first prompts instead", removing a library, or unticking it asks before dropping picks. Unpicking a
-   prompt someone reworded asks too.
-6. Run is off while the choice can't run, with the reason in words. A library nothing was picked from must have
-   loaded, because a run fails on one that is gone; a library with picks runs from its picks.
-7. A saved draft with typed prompts and no libraries opens on the typed prompts, not on an empty list of libraries.
-
-The tables' columns never change while they are on screen: the cells read what changes from a context. A changed
-column makes the table replace its cells, and someone using the keyboard would lose their place at every tick.
+1. Read each such library's prompts.
+2. Pick the first 20 of each as they arrive, while there is room.
+3. Until then the library's line says "Loading prompts…" and Run is off.
 
 ### Helpers
 
-- `api/use-library-rows.ts` — `useLibraryRows(question)`, one page of prompts, kept five minutes; `useSettledText`.
-- `api/use-chosen-libraries.ts` — `useChosenLibraries(orgId, ids)`, the details of each chosen library.
-- `components/LibraryBox.tsx` — the tick box in the page's table of libraries, and the context it reads.
-- `utils/library-files.ts` — what a library's files allow: `canPickFrom`, `canAllRun`, `missingColumns`.
-- `EditPromptRowSheet`, from the evaluation page's playground, edits a picked prompt.
+- `api/use-library-tables.ts` — `useLibraryTables(orgId, ids)`: a library's prompts with every column, kept five minutes.
+- `utils/library-table.ts` — `toLibraryTable(answer)`, `whyEmpty(table)`.
+- `utils/take-rows.ts` — `takeRows(method, count, rows)`: the first, last or random ones, in the library's order.
 
 ### Data contract
 
@@ -126,12 +122,13 @@ n/a — react-query's memory only.
 
 ### Failure modes & reruns
 
-A page that doesn't load: "Prompts couldn't be loaded." with "Try again". A library DataSpace can't list one by one
-says so and still runs whole. A library whose details don't load can be retried or removed, and runs only if prompts were picked from it.
+A library that is gone, can't be listed, has no prompts, or finds no room says so, and Run stays off until it is removed
+(or there is room). One that didn't load can be tried again. Picking the same prompts twice changes nothing.
 
 ### Load & cost
 
-One request per page or search, after a 300 ms pause in typing.
+One request per library ticked; the box then opens without another. The largest library on dev is 6,000 prompts and
+1.85 MB before compression.
 
 ### Security
 
@@ -143,65 +140,95 @@ No contract change.
 
 ---
 
-## Submodule: typed prompts as text
+## Submodule: the screens
 
 ### Trigger
 
-Typing prompts under "Add your own prompts", and opening a draft that has some.
+The page's table of libraries, "Choose prompts", "Add your own prompt".
 
 ### Purpose
 
-The draft stores typed prompts as text, and a run sends that same text. The page and the backend must read it the same
-way, or the page shows one prompt and another runs.
+Shows what will run, how much more fits and what each check gets, and lets a person change it.
 
 ### Flow (English)
 
-1. One prompt per line: prompt, expected answer, category, risk type, separated by commas.
-2. A part with a comma, a quote or a line break in it is written in double quotes. Before, "Rice, wheat or maize?" was
-   cut at its first comma.
+1. Each chosen library has a line saying what was picked: "First 20 prompts", or "7 picked, 1 edited".
+2. "Choose prompts" opens the box: every column of the library, a search in all of them or one, a filter on each column
+   that has more than one value, 25 rows a page (up to a hundred), and a tick per prompt or for the page.
+3. "Take" selects the first, last or random so many at once, 20 unless changed. It adds to what is selected, picks only
+   among prompts that match the search and filters, and goes up to the number shown beside it.
+4. Only the rows scroll. The search, the page buttons, the counts and Done stay in sight.
+5. "Clear this library's 20" empties this library. If it is still empty when the box closes, it is no longer used.
+6. Selected prompts are listed with where each came from, to edit or remove. "Add your own prompt" adds one, with an
+   optional expected answer. "Download CSV" gives all of them, with the column names a prompt library uses.
+7. The counts say how many are selected, how many are left, and how many each check gets. A prompt without an expected
+   answer is left out of Misinformation, not refused, and its row says so.
+8. Run is off with nothing selected, with too many, while a library loads, or when a chosen check would get no prompts,
+   with the reason in words.
+9. Removing asks first when it would lose words someone wrote, or a library's prompts that were picked by hand.
+
+The tables' columns never change while they are on screen: the cells read what changes from a context. A changed
+column makes the table replace its cells, and someone using the keyboard would lose their place at every tick.
 
 ### Helpers
 
-`utils/typed-prompts.ts` — `writeTypedPrompts(prompts)`, `readTypedPrompts(text)`. The backend's counterpart is
-`apps/model_audits/services/pasted_prompts.py`; change both together.
+- `utils/find-rows.ts` — `filterableColumns(table)`, `findRows(table, columns, question)`. A column with 2 to 50 short
+  values is filtered by choosing among them, others by words.
+- `utils/selected-prompts-csv.ts`, `utils/save-as-file.ts` — the download. A cell a spreadsheet would run as a formula
+  starts with an apostrophe.
+- `components/SelectionSummary.tsx` — the counts, on the page and in the box.
+- `components/PromptForms.tsx` — writing and rewording a prompt.
+- `components/LibraryBox.tsx` — the tick box in the page's table of libraries, and the context it reads.
+- `api/use-chosen-libraries.ts` — the name of each chosen library.
 
 ### Data contract
 
-`configuration.pastedTestCases` on the draft, and `customTestInputs` when running.
+n/a — see the choice and its saving.
 
 ### Data store
 
-n/a — the backend stores it.
+n/a.
 
 ### Failure modes & reruns
 
-Drafts saved before parts were quoted are read as they always were, so one cut at a comma stays cut.
+A library that doesn't load: "Prompts couldn't be loaded." with "Try again". One whose name doesn't load keeps its picks
+and still runs.
 
 ### Load & cost
 
-n/a — no outside calls.
+None while searching, filtering or paging: 10,000 rows of 11 columns are searched in 5 ms (measured 2026-12-24).
 
 ### Security
 
-Shown as plain text.
+As above. The download guards against formulas, since a library's text is anyone's.
 
 ### Outside-systems contract
 
 No contract change.
 
+### Things to know about opub-ui
+
+- `Dialog.Content` gives its `className` to the inside of the window. The window's size is set in `styles/globals.css`, by
+  the `data-prompt-picker` attribute.
+- A column filter opens outside the window: it needs its own place in front of it (`styles/globals.css`), and
+  `LibraryPromptsTable` lets its list scroll, which the window would stop.
+- The arrows of a number field are buttons that would submit a form, so `TakePrompts` isn't one.
+- A filter's chosen values come back joined by commas, so they are sent as places in the list.
+
 ---
 
 ## Tests
 
-- **Unit:** the split, picking within the limit, editing, reasons and wording, the order of saves, typed prompts
-  written and read back (`testing/features/prompt-selection/utils/`).
-- **Hook:** loading, a failed load, saving, a new evaluation, leaving (`testing/features/prompt-selection/hooks/`).
-- **Components:** the picker's states, the page box, blank and repeated prompts, the keyboard keeping its place, the
-  chosen libraries
+- **Unit:** finding, filtering and taking prompts; how many each check gets; selecting within the limit; what the page
+  says was picked; reasons in the backend's words; the download; older drafts' text; the order of saves
+  (`testing/features/prompt-selection/utils/`).
+- **Hooks:** loading, a failed load, saving, a new evaluation, leaving; a library's first prompts
+  (`testing/features/prompt-selection/hooks/`).
+- **Components:** the box and everything in it, the chosen libraries, the selected prompts, the keyboard keeping its place
   (`testing/features/prompt-selection/components/`).
 - **Page:** restoring a draft, running, everything that blocks a run, a refused run, Back, a draft that didn't open (`testing/app/…/NewEvaluationContent.test.tsx`).
 - **Client:** what a failed request logs, and who is signed out (`testing/lib/graphql-client.test.ts`).
-- **In a browser:** n/a — by a person, below.
+- **In a browser:** n/a — by a person, below. Tests can't see layout, scrolling or what is in front of what.
 
 ### LLM-judge points
 
@@ -211,15 +238,23 @@ n/a — all assertions are deterministic.
 
 For a maker, and again for an evaluator opening an accepted assignment; at desktop and phone width:
 
-- [ ] The libraries table: tick two, untick one; the lines below follow.
-- [ ] A library's line: the run count, both buttons, and a long title wrapping cleanly.
-- [ ] The picker while loading, with prompts, with no match, after a failed page, and at the limit.
-- [ ] Long prompts and Hindi text in the picker and the picked list.
-- [ ] Editing a prompt: the panel opens, saves, and the row shows "Edited".
-- [ ] A check that needs answers: rows without one are marked, Run is off, and adding the answer turns it on.
-- [ ] "Not saved yet", "Saving…" and "Saved" next to the heading.
-- [ ] Reload the page: the same libraries, picks and edits.
-- [ ] Keyboard only: tick, page, search, close the picker; focus returns to the button that opened it.
+- [ ] Tick two libraries: each line says "Loading prompts…", then "First 20 prompts". Untick one; its line and prompts go.
+- [ ] A library's line with a long title wraps cleanly, and its buttons don't move as prompts change.
+- [ ] The box: only the rows scroll; the search, the page buttons, the counts and Done stay in sight, also in a low window.
+- [ ] A library with many columns scrolls sideways, with the headings and the tick boxes staying put.
+- [ ] A column's filter opens in front of the box, its list scrolls with the wheel, and the chosen filter shows above the table.
+- [ ] A search or filter that finds nothing still shows the headings and the filters.
+- [ ] Take first, last and random; a number too high turns the field red and Select off.
+- [ ] At the limit: boxes off, the reason shown, "Clear this library's …" frees places.
+- [ ] The box while loading and after a library that failed to load.
+- [ ] Selected prompts: libraries' and own together, long prompts, Hindi, "Edited", "Not used for Misinformation".
+- [ ] The counts wrap cleanly with many checks.
+- [ ] Add and edit a prompt; the expected answer can stay empty.
+- [ ] The CSV opens in a spreadsheet with Hindi intact.
+- [ ] Only prompts without answers and Misinformation chosen: Run is off with the reason; adding an answer turns it on.
+- [ ] "Not saved yet", "Saving…" and "Saved" next to the buttons.
+- [ ] Reload the page: the same libraries, prompts and edits. An older draft with typed prompts shows them once.
+- [ ] Keyboard only: tick, page, search, filter, take, close the box; focus returns to the button that opened it.
 - [ ] A run that fails while loading prompts: the banner gives the reason and doesn't blame the model.
 
 ### Deploy order
@@ -230,8 +265,8 @@ After the backend, which adds the fields this uses.
 
 ## Limitations & future work
 
-- The picker lists a library's first file with prompts only; every real library has one file.
-- No "first / last / random N" picking and no combined filters: a hundred rows a page and one search cover it for now.
-- Order comes from DataSpace, which promises none, so a row can move between pages. Ticks follow the prompt's
-  content, so none is lost.
+- A library's first file with prompts is listed, up to 10,000 rows; every real library has one file and fewer rows.
+- First and last follow the order DataSpace lists rows in, which has been the file's own so far but isn't promised.
+- A person can't choose which checks a prompt is for: every check gets every prompt it can use (user, 2026-12-24: later).
+- Own prompts are written one at a time; there is no upload.
 - Two tabs on one draft overwrite each other.

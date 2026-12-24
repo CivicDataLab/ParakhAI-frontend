@@ -1,120 +1,36 @@
 ﻿'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { IconAlertCircleFilled, IconPencil, IconTrash } from '@tabler/icons-react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Button, DataTable, Icon, Spinner, Text, Tooltip } from 'opub-ui';
+import { Button, DataTable, Spinner, Text, Tooltip } from 'opub-ui';
 import { LIBRARY_FIELDS } from '@/features/prompt-selection/api/prompt-selection-queries';
 import { useChosenLibraries } from '@/features/prompt-selection/api/use-chosen-libraries';
-import {
-  ChosenLibraries,
-  mayDropPicks,
-} from '@/features/prompt-selection/components/ChosenLibraries';
+import { mayDropLibrary } from '@/features/prompt-selection/components/ask-first';
+import { ChosenLibraries } from '@/features/prompt-selection/components/ChosenLibraries';
 import { LibraryBox, LibraryTicksContext } from '@/features/prompt-selection/components/LibraryBox';
 import { Problem } from '@/features/prompt-selection/components/Problem';
+import { SelectedPrompts } from '@/features/prompt-selection/components/SelectedPrompts';
 import type { PromptSelection } from '@/features/prompt-selection/hooks/use-prompt-selection';
+import { chosenChecks } from '@/features/prompt-selection/utils/check-needs';
 import {
-  canAllRun,
-  promptCount,
   toLibrary,
   type Library,
   type RawLibrary,
-} from '@/features/prompt-selection/utils/library-files';
-import {
-  columnsChecksNeed,
-  describeRun,
-  selectionProblem,
-  tooManyTyped,
-} from '@/features/prompt-selection/utils/picks';
-import {
-  readTypedPrompts,
-  writeTypedPrompts,
-} from '@/features/prompt-selection/utils/typed-prompts';
+} from '@/features/prompt-selection/utils/library';
+import { librariesWithoutPicks, selectionProblem } from '@/features/prompt-selection/utils/picks';
 import { Icons } from '@/components/icons';
 import { useGraphQL } from '@/lib/graphql-client';
 import { stripMarkdown, toTitleCase } from '@/utils';
-import AddPromptRowModal from './AddPromptRowModal';
-import EditPromptRowSheet from './EditPromptRowSheet';
-import type { CustomPromptRow, SelectOption } from './types';
+import type { SelectOption } from './types';
 
 const MAX_TASKS_PER_EVALUATION = 250;
-
-const createPromptRow = (data: Omit<CustomPromptRow, 'id' | 'selected'>): CustomPromptRow => ({
-  id: `prompt-row-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-  ...data,
-  selected: true,
-});
-
-const parsePastedTestCases = (value: string): CustomPromptRow[] =>
-  readTypedPrompts(value).map((prompt, index) => ({
-    id: `prompt-row-restored-${index}`,
-    ...prompt,
-    selected: true,
-  }));
-
-type MissingColumnsByMetric = {
-  metricLabel: string;
-  missingColumns: string[];
-};
-
-const getCustomPromptColumnValue = (row: CustomPromptRow, columnName: string): string => {
-  const normalized = columnName.trim().toLowerCase();
-
-  switch (normalized) {
-    case 'input':
-    case 'input_prompt':
-      return row.input;
-    case 'expected_output':
-    case 'reference_output':
-      return row.expectedOutput;
-    case 'category':
-      return row.category;
-    case 'risk_type':
-    case 'risktype':
-      return row.riskType;
-    default:
-      return '';
-  }
-};
-
-const collectMissingColumnsByMetric = (
-  selectedModules: Record<string, boolean>,
-  selectedMetrics: Record<string, SelectOption[]>,
-  getMissingColumnsForMetric: (mandatoryInputs: string[]) => string[]
-): MissingColumnsByMetric[] => {
-  const result: MissingColumnsByMetric[] = [];
-
-  Object.entries(selectedModules).forEach(([moduleName, isSelected]) => {
-    if (!isSelected) return;
-
-    const metrics = selectedMetrics[moduleName];
-    if (!Array.isArray(metrics)) return;
-
-    metrics.forEach((metric) => {
-      const missing = getMissingColumnsForMetric(metric.mandatoryInputs || []);
-      if (missing.length > 0) {
-        result.push({ metricLabel: metric.label, missingColumns: missing });
-      }
-    });
-  });
-
-  return result;
-};
 
 interface TestCasesProps {
   /** Organization whose DataSpace prompt datasets to load (route org or assignment org). */
   orgId: string;
-  /** The chosen libraries and the prompts picked from them, shared with the page that runs them. */
+  /** The chosen libraries and every selected prompt, shared with the page that runs them. */
   promptSelection: PromptSelection;
-  uploadedFiles: File[];
-  setUploadedFiles: (files: File[]) => void;
   domain?: string | null;
-  pastedTestCases: string;
-  setPastedTestCases: (value: string) => void;
-  testInputMode: 'paste' | 'upload';
-  setTestInputMode: (mode: 'paste' | 'upload') => void;
-  testSourceMode: 'library' | 'custom';
-  setTestSourceMode: (mode: 'library' | 'custom') => void;
   selectedModules: Record<string, boolean>;
   selectedMetrics: Record<string, SelectOption[]>;
   onRunAudit: () => Promise<boolean>;
@@ -138,15 +54,7 @@ const PROMPT_LIBRARY_PAGE_SIZE = 10;
 const TestCases: React.FC<TestCasesProps> = ({
   orgId,
   promptSelection,
-  uploadedFiles,
-  setUploadedFiles,
   domain,
-  pastedTestCases,
-  setPastedTestCases,
-  testInputMode,
-  setTestInputMode,
-  testSourceMode,
-  setTestSourceMode,
   selectedModules,
   selectedMetrics,
   onRunAudit,
@@ -163,14 +71,6 @@ const TestCases: React.FC<TestCasesProps> = ({
   const [debouncedLibrarySearch, setDebouncedLibrarySearch] = useState('');
   const [isLoadingDatasets, setIsLoadingDatasets] = useState(false);
   const [datasetsError, setDatasetsError] = useState<string | null>(null);
-  const [customPromptRows, setCustomPromptRows] = useState<CustomPromptRow[]>(() =>
-    parsePastedTestCases(pastedTestCases)
-  );
-  const [isAddRowModalOpen, setIsAddRowModalOpen] = useState(false);
-  const [isEditRowSheetOpen, setIsEditRowSheetOpen] = useState(false);
-  const [editingPromptRow, setEditingPromptRow] = useState<CustomPromptRow | null>(null);
-  const [customPromptTableKey, setCustomPromptTableKey] = useState(0);
-
   const handleRunEvaluation = () => {
     void onRunAudit();
   };
@@ -189,92 +89,6 @@ const TestCases: React.FC<TestCasesProps> = ({
     selectedSubModuleCount > 0
       ? Math.floor(MAX_TASKS_PER_EVALUATION / selectedSubModuleCount)
       : MAX_TASKS_PER_EVALUATION;
-
-  const selectedCustomPromptCount = useMemo(
-    () => customPromptRows.filter((row) => row.input.trim().length > 0).length,
-    [customPromptRows]
-  );
-
-  const updateCustomPromptRows = useCallback(
-    (nextRows: CustomPromptRow[]) => {
-      setCustomPromptRows(nextRows);
-      setPastedTestCases(writeTypedPrompts(nextRows));
-    },
-    [setPastedTestCases]
-  );
-
-  const handleDeletePromptRow = useCallback(
-    (rowId: string) => {
-      updateCustomPromptRows(customPromptRows.filter((row) => row.id !== rowId));
-      setCustomPromptTableKey((prev) => prev + 1);
-    },
-    [customPromptRows, updateCustomPromptRows]
-  );
-
-  const handleOpenEditPromptRow = useCallback((row: CustomPromptRow) => {
-    setEditingPromptRow(row);
-    setIsEditRowSheetOpen(true);
-  }, []);
-
-  const handleEditPromptRow = useCallback(
-    (rowId: string, rowData: Omit<CustomPromptRow, 'id' | 'selected'>) => {
-      updateCustomPromptRows(
-        customPromptRows.map((row) => (row.id === rowId ? { ...row, ...rowData } : row))
-      );
-      setCustomPromptTableKey((prev) => prev + 1);
-    },
-    [customPromptRows, updateCustomPromptRows]
-  );
-
-  const categoryOptions = useMemo(() => {
-    const options: SelectOption[] = [];
-
-    Object.entries(selectedModules).forEach(([moduleName, isSelected]) => {
-      if (!isSelected) return;
-
-      const metrics = selectedMetrics[moduleName];
-      if (!Array.isArray(metrics)) return;
-
-      metrics.forEach((metric) => {
-        if (!options.some((option) => option.value === metric.value)) {
-          options.push(metric);
-        }
-      });
-    });
-
-    return options;
-  }, [selectedModules, selectedMetrics]);
-
-  const handleOpenAddRowModal = useCallback(() => {
-    if (selectedCustomPromptCount >= maxInputPrompts) return;
-    setIsAddRowModalOpen(true);
-  }, [maxInputPrompts, selectedCustomPromptCount]);
-
-  const handleSubmitPromptRow = useCallback(
-    (rowData: Omit<CustomPromptRow, 'id' | 'selected'>) => {
-      updateCustomPromptRows([...customPromptRows, createPromptRow(rowData)]);
-      setCustomPromptTableKey((prev) => prev + 1);
-    },
-    [customPromptRows, updateCustomPromptRows]
-  );
-
-  useEffect(() => {
-    if (testSourceMode !== 'custom') return;
-    if (customPromptRows.length > 0 || !pastedTestCases.trim()) return;
-    setCustomPromptRows(parsePastedTestCases(pastedTestCases));
-  }, [testSourceMode, pastedTestCases, customPromptRows.length]);
-
-  // Validation: Check if at least one test case source is provided
-  const hasPromptLibraries = promptSelection.libraryIds.length > 0;
-  const hasCustomTestCases = customPromptRows.some((row) => row.input.trim().length > 0);
-  const hasTestCases = testSourceMode === 'library' ? hasPromptLibraries : hasCustomTestCases;
-  const isChoiceUnknown = testSourceMode === 'library' && promptSelection.loadState !== 'ready';
-  const validationError =
-    !hasTestCases && !isChoiceUnknown
-      ? testSourceMode === 'library'
-        ? 'Please select a prompt library to run the evaluation'
-        : 'Please add at least one custom prompt with an input to run the evaluation'
-      : undefined;
 
   // Debounce the library search so typing doesn't fire a request per keystroke
   useEffect(() => {
@@ -338,38 +152,22 @@ const TestCases: React.FC<TestCasesProps> = ({
     debouncedLibrarySearch,
   ]);
 
-  // What is known about each chosen library, and whether the choice can run as it stands
+  // The chosen libraries by name, and whether the selected prompts can run as they stand
   const { libraryIds, picks, loadState, addLibrary, removeLibrary } = promptSelection;
   const { libraries: chosenLibraries, remember } = useChosenLibraries(orgId, libraryIds);
-  const neededColumns = useMemo(
-    () => columnsChecksNeed(selectedModules, selectedMetrics),
+  const titles = Object.fromEntries(
+    chosenLibraries.flatMap(({ id, library }) => (library ? [[id, library.title]] : []))
+  );
+  const checks = useMemo(
+    () => chosenChecks(selectedModules, selectedMetrics),
     [selectedModules, selectedMetrics]
   );
-  const libraryProblem = selectionProblem({
-    picks,
-    libraryIds,
-    limit: maxInputPrompts,
-    needs: neededColumns,
-  });
-  const canRunLibraries =
-    loadState === 'ready' && !libraryProblem && canAllRun(chosenLibraries, picks, neededColumns);
-
-  const missingCustomColumnsByMetric = useMemo(() => {
-    const rowsWithInput = customPromptRows.filter((row) => row.input.trim());
-
-    return collectMissingColumnsByMetric(selectedModules, selectedMetrics, (mandatoryInputs) =>
-      mandatoryInputs.filter((col) =>
-        rowsWithInput.some((row) => !getCustomPromptColumnValue(row, col).trim())
-      )
-    );
-  }, [customPromptRows, selectedModules, selectedMetrics]);
-
-  const typedProblem = tooManyTyped(selectedCustomPromptCount, maxInputPrompts);
-  const canRunTyped = !typedProblem && missingCustomColumnsByMetric.length === 0;
+  const problem = selectionProblem({ picks, libraryIds, limit: maxInputPrompts, checks });
+  const isReady = loadState === 'ready';
+  const isWaiting = librariesWithoutPicks(picks, libraryIds).length > 0;
+  const hasNothing = isReady && picks.length === 0 && !isWaiting;
   const isRunEvaluationDisabled =
-    isRequestingAudit ||
-    !hasTestCases ||
-    (testSourceMode === 'library' ? !canRunLibraries : !canRunTyped);
+    isRequestingAudit || !isReady || hasNothing || isWaiting || problem !== null;
   const runEvaluationButtonClassName = isRunEvaluationDisabled
     ? '!rounded-[8px] !cursor-not-allowed !border-none !bg-[#8c949d] !text-white hover:!bg-[#8c949d] hover:!text-white px-8 py-3 text-base font-bold'
     : '!rounded-[8px] !border-none !bg-primaryPurple2 px-8 py-3 text-base font-bold !text-white hover:!bg-[#6849EE] hover:!text-white';
@@ -381,18 +179,19 @@ const TestCases: React.FC<TestCasesProps> = ({
         addLibrary(library.id);
         return;
       }
-      const picked = picks.filter((pick) => pick.datasetId === library.id).length;
-      if (mayDropPicks(picked, library.title)) removeLibrary(library.id);
+      const picked = picks.filter((pick) => pick.datasetId === library.id);
+      if (mayDropLibrary(picked, library.title)) removeLibrary(library.id);
     },
     [libraryIds, picks, remember, addLibrary, removeLibrary]
   );
   const libraryTicks = useMemo(
     () => ({
       chosenIds: libraryIds,
-      isLocked: loadState !== 'ready',
+      isLocked: !isReady,
+      isFull: picks.length >= maxInputPrompts,
       onToggle: handlePromptLibrarySelect,
     }),
-    [libraryIds, loadState, handlePromptLibrarySelect]
+    [libraryIds, isReady, picks.length, maxInputPrompts, handlePromptLibrarySelect]
   );
 
   const promptDatasetColumns: ColumnDef<Library>[] = useMemo(
@@ -465,100 +264,6 @@ const TestCases: React.FC<TestCasesProps> = ({
     []
   );
 
-  const customPromptColumns: ColumnDef<CustomPromptRow>[] = useMemo(
-    () => [
-      {
-        accessorKey: 'input',
-        header: 'Input',
-        enableSorting: false,
-        cell: ({ getValue }) => (
-          <Text variant="bodySm" className="text-gray-900">
-            {getValue<string>() || '--'}
-          </Text>
-        ),
-      },
-      {
-        accessorKey: 'expectedOutput',
-        header: 'Expected Output',
-        enableSorting: false,
-        cell: ({ getValue }) => (
-          <Text variant="bodySm" className="text-gray-900">
-            {getValue<string>() || '--'}
-          </Text>
-        ),
-      },
-      {
-        id: 'actions',
-        header: '',
-        enableSorting: false,
-        cell: ({ row }) => (
-          <div className="custom-prompt-row-actions">
-            <button
-              type="button"
-              aria-label="Edit prompt row"
-              onClick={(event) => {
-                event.stopPropagation();
-                handleOpenEditPromptRow(row.original);
-              }}
-              className="custom-prompt-action-button"
-            >
-              <Icon source={IconPencil} size={18} />
-            </button>
-            <button
-              type="button"
-              aria-label="Delete prompt row"
-              onClick={(event) => {
-                event.stopPropagation();
-                handleDeletePromptRow(row.original.id);
-              }}
-              className="custom-prompt-action-button custom-prompt-delete-button"
-            >
-              <Icon source={IconTrash} size={18} />
-            </button>
-          </div>
-        ),
-      },
-    ],
-    [handleDeletePromptRow, handleOpenEditPromptRow]
-  );
-
-  const limitNote = "This limit adjusts based on how many sub-modules you've chosen.";
-  const runsLine: string | null = (() => {
-    // While the choice can't run, the reason is shown instead
-    if (testSourceMode === 'library' && libraryIds.length > 0) {
-      if (libraryProblem) return limitNote;
-      const sizes = chosenLibraries.map(({ id, library }) => ({
-        id,
-        promptCount: library && promptCount(library),
-      }));
-      return `${describeRun(sizes, picks, maxInputPrompts)} ${limitNote}`;
-    }
-    return selectedSubModuleCount === 0 ? limitNote : null;
-  })();
-
-  const submoduleWarningBanner = (
-    <div className="prompt-library-warning-banner">
-      <IconAlertCircleFilled
-        size={18}
-        className="prompt-library-warning-banner__icon shrink-0"
-        aria-hidden
-      />
-      <div className="prompt-library-warning-banner__content space-y-1">
-        <Text variant="bodySm" fontWeight="semibold" className="text-gray-900">
-          Maximum test cases for your current selection: {maxInputPrompts} input prompts
-        </Text>
-        {runsLine && (
-          <Text variant="bodySm" className="text-gray-800">
-            {runsLine}
-          </Text>
-        )}
-        <Text variant="bodySm" className="text-gray-800">
-          The test case limit helps keep evaluations efficient and reliable.
-        </Text>
-      </div>
-    </div>
-  );
-
   return (
     <div className="mb-8 space-y-8">
       <div className="space-y-4">
@@ -566,227 +271,125 @@ const TestCases: React.FC<TestCasesProps> = ({
           Test Cases and Prompts
           <span className="required-asterisk">*</span>
         </Text>
-
-        <div className="flex flex-wrap gap-6">
-          <label className="flex min-w-[240px] flex-1 cursor-pointer items-start gap-3">
-            <input
-              type="radio"
-              name="testSourceMode"
-              value="library"
-              checked={testSourceMode === 'library'}
-              onChange={() => setTestSourceMode('library')}
-              className="text-primary-purple focus:ring-primary-purple mt-1 h-4 w-4 focus:ring-2"
-            />
-            <div className="flex-1">
-              <Text variant="bodyMd" fontWeight="semibold" className="text-gray-900">
-                Select prompt libraries
-              </Text>
-              <Text variant="bodySm" className="text-gray-600 block">
-                Select an existing prompt datasets curated for your evaluation scope (healthcare
-                etc.)
-              </Text>
-            </div>
-          </label>
-
-          <label className="flex min-w-[240px] flex-1 cursor-pointer items-start gap-3">
-            <input
-              type="radio"
-              name="testSourceMode"
-              value="custom"
-              checked={testSourceMode === 'custom'}
-              onChange={() => setTestSourceMode('custom')}
-              className="text-primary-purple focus:ring-primary-purple mt-1 h-4 w-4 focus:ring-2"
-            />
-            <div className="flex-1">
-              <Text variant="bodyMd" fontWeight="semibold" className="text-gray-900">
-                Add your own prompts
-              </Text>
-              <Text variant="bodySm" className="text-gray-600 block">
-                Add a set of your own input prompts to test using AI assistance
-              </Text>
-            </div>
-          </label>
-        </div>
       </div>
 
-      {testSourceMode === 'library' && (
-        <>
-          <div className="select-prompt-library-section mt-2">
-            <div className="select-prompt-library-header">
-              <Text variant="headingMd" className="select-prompt-library-heading block">
-                Select from pre-made prompt libraries
-              </Text>
-              <div className="prompt-search-input select-prompt-library-search">
-                <label htmlFor="promptLibrarySearch" className="sr-only">
-                  Search prompt libraries
-                </label>
-                <div className="prompt-search-box">
-                  <Icons.search size={18} className="prompt-search-icon" aria-hidden />
-                  <input
-                    id="promptLibrarySearch"
-                    type="text"
-                    value={librarySearch}
-                    placeholder="Search by name"
-                    onChange={(event) => setLibrarySearch(event.target.value)}
-                    className="prompt-search-field"
-                  />
-                  {librarySearch && (
-                    <button
-                      type="button"
-                      className="prompt-search-clear"
-                      onClick={() => setLibrarySearch('')}
-                      aria-label="Clear search"
-                    >
-                      <Icons.cross size={16} aria-hidden />
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-            <div className="test-cases-table">
-              {isLoadingDatasets && promptDatasets.length === 0 ? (
-                <div className="flex flex-col items-center justify-center gap-4 py-8">
-                  <Spinner />
-                  <Text variant="bodySm" className="text-gray-600">
-                    Loading prompt datasets...
-                  </Text>
-                </div>
-              ) : datasetsError ? (
-                <div className="py-8 text-center">
-                  <Text variant="bodySm" className="text-red-600">
-                    {datasetsError}
-                  </Text>
-                </div>
-              ) : promptDatasets.length === 0 ? (
-                <div className="py-8 text-center">
-                  <Text variant="bodySm" className="text-gray-600">
-                    {debouncedLibrarySearch
-                      ? `No prompt libraries match "${debouncedLibrarySearch}".`
-                      : 'No prompt libraries available for the selected domain. Please cancel this evaluation and start a new one for a different domain.'}
-                  </Text>
-                </div>
-              ) : (
-                <div style={{ position: 'relative' }} aria-busy={isLoadingDatasets}>
-                  <LibraryTicksContext.Provider value={libraryTicks}>
-                    <DataTable
-                      rows={promptDatasets}
-                      columns={promptDatasetColumns}
-                      hideSelection
-                      withServer
-                      totalRows={totalPromptDatasets}
-                      paginationState={datasetsPagination}
-                      onPaginationChange={setDatasetsPagination}
-                      hideFooter={totalPromptDatasets <= PROMPT_LIBRARY_PAGE_SIZE}
-                    />
-                  </LibraryTicksContext.Provider>
-                  {/* Loader while fetching another page; the table stays mounted
-                so its pagination state is kept. Inline styles because the
-                Tailwind theme uses custom color/z-index tokens (no gray-*). */}
-                  {isLoadingDatasets && (
-                    <div
-                      style={{
-                        position: 'absolute',
-                        inset: 0,
-                        zIndex: 10,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '12px',
-                        borderRadius: '4px',
-                        backgroundColor: 'rgba(31, 41, 55, 0.5)',
-                      }}
-                    >
-                      <Spinner color="surface" />
-                      <span style={{ color: '#ffffff', fontSize: '14px' }}>
-                        Loading prompt datasets...
-                      </span>
-                    </div>
-                  )}
-                </div>
+      <div className="select-prompt-library-section mt-2">
+        <div className="select-prompt-library-header">
+          <Text variant="headingMd" className="select-prompt-library-heading block">
+            Select from pre-made prompt libraries
+          </Text>
+          <div className="prompt-search-input select-prompt-library-search">
+            <label htmlFor="promptLibrarySearch" className="sr-only">
+              Search prompt libraries
+            </label>
+            <div className="prompt-search-box">
+              <Icons.search size={18} className="prompt-search-icon" aria-hidden />
+              <input
+                id="promptLibrarySearch"
+                type="text"
+                value={librarySearch}
+                placeholder="Search by name"
+                onChange={(event) => setLibrarySearch(event.target.value)}
+                className="prompt-search-field"
+              />
+              {librarySearch && (
+                <button
+                  type="button"
+                  className="prompt-search-clear"
+                  onClick={() => setLibrarySearch('')}
+                  aria-label="Clear search"
+                >
+                  <Icons.cross size={16} aria-hidden />
+                </button>
               )}
             </div>
           </div>
+        </div>
+        <div className="test-cases-table">
+          {isLoadingDatasets && promptDatasets.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-4 py-8">
+              <Spinner />
+              <Text variant="bodySm" className="text-gray-600">
+                Loading prompt datasets...
+              </Text>
+            </div>
+          ) : datasetsError ? (
+            <div className="py-8 text-center">
+              <Text variant="bodySm" className="text-red-600">
+                {datasetsError}
+              </Text>
+            </div>
+          ) : promptDatasets.length === 0 ? (
+            <div className="py-8 text-center">
+              <Text variant="bodySm" className="text-gray-600">
+                {debouncedLibrarySearch
+                  ? `No prompt libraries match "${debouncedLibrarySearch}".`
+                  : 'No prompt libraries available for the selected domain. Please cancel this evaluation and start a new one for a different domain.'}
+              </Text>
+            </div>
+          ) : (
+            <div style={{ position: 'relative' }} aria-busy={isLoadingDatasets}>
+              <LibraryTicksContext.Provider value={libraryTicks}>
+                <DataTable
+                  rows={promptDatasets}
+                  columns={promptDatasetColumns}
+                  hideSelection
+                  withServer
+                  totalRows={totalPromptDatasets}
+                  paginationState={datasetsPagination}
+                  onPaginationChange={setDatasetsPagination}
+                  hideFooter={totalPromptDatasets <= PROMPT_LIBRARY_PAGE_SIZE}
+                />
+              </LibraryTicksContext.Provider>
+              {/* Loader while fetching another page; the table stays mounted
+                so its pagination state is kept. Inline styles because the
+                Tailwind theme uses custom color/z-index tokens (no gray-*). */}
+              {isLoadingDatasets && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    zIndex: 10,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '12px',
+                    borderRadius: '4px',
+                    backgroundColor: 'rgba(31, 41, 55, 0.5)',
+                  }}
+                >
+                  <Spinner color="surface" />
+                  <span style={{ color: '#ffffff', fontSize: '14px' }}>
+                    Loading prompt datasets...
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
 
+      {loadState === 'loading' && <Spinner />}
+      {loadState === 'failed' && (
+        <Problem onRetry={promptSelection.retryLoad}>
+          The libraries and prompts saved for this evaluation couldn&apos;t be loaded.
+        </Problem>
+      )}
+      {isReady && (
+        <>
           <ChosenLibraries
             orgId={orgId}
             selection={promptSelection}
             libraries={chosenLibraries}
             limit={maxInputPrompts}
-            needs={neededColumns}
-            checkOptions={categoryOptions}
-            problem={libraryProblem}
+            checks={checks}
           />
-
-          {submoduleWarningBanner}
-        </>
-      )}
-
-      {testSourceMode === 'custom' && (
-        <>
-          <div className="custom-prompts-section select-prompt-library-section mt-2">
-            <Text variant="headingMd" className="select-prompt-library-heading block">
-              Add your own prompts
-            </Text>
-
-            {customPromptRows.length > 0 && (
-              <div className="test-cases-table custom-prompts-table">
-                <DataTable
-                  key={customPromptTableKey}
-                  rows={customPromptRows}
-                  columns={customPromptColumns}
-                  hideSelection
-                  hideFooter={customPromptRows.length <= 10}
-                />
-              </div>
-            )}
-
-            <div className="custom-prompts-add-row">
-              <Button
-                kind="secondary"
-                onClick={handleOpenAddRowModal}
-                disabled={selectedCustomPromptCount >= maxInputPrompts}
-                className="!rounded-[8px]"
-              >
-                Add Input Prompt
-              </Button>
-              {selectedCustomPromptCount === maxInputPrompts && (
-                <Text variant="bodySm" className="text-gray-600">
-                  Maximum of {maxInputPrompts} input prompts reached. Unselect some sub-modules to
-                  add more.
-                </Text>
-              )}
-            </div>
-
-            {typedProblem && <Problem>{typedProblem}</Problem>}
-
-            {missingCustomColumnsByMetric.length > 0 && (
-              <div className="mt-4 space-y-1">
-                {missingCustomColumnsByMetric.map(({ metricLabel, missingColumns }) => (
-                  <Text key={metricLabel} variant="bodySm" color="critical">
-                    Warning: <strong>{metricLabel}</strong> requires column(s){' '}
-                    <strong>{missingColumns.join(', ')}</strong> which are missing from the added
-                    prompts.
-                  </Text>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {submoduleWarningBanner}
-
-          <AddPromptRowModal
-            open={isAddRowModalOpen}
-            onOpenChange={setIsAddRowModalOpen}
-            categoryOptions={categoryOptions}
-            onSubmit={handleSubmitPromptRow}
-          />
-
-          <EditPromptRowSheet
-            row={editingPromptRow}
-            open={isEditRowSheetOpen}
-            onOpenChange={setIsEditRowSheetOpen}
-            categoryOptions={categoryOptions}
-            onSubmit={handleEditPromptRow}
+          <SelectedPrompts
+            selection={promptSelection}
+            titles={titles}
+            limit={maxInputPrompts}
+            checks={checks}
+            problem={problem}
           />
         </>
       )}
@@ -818,10 +421,10 @@ const TestCases: React.FC<TestCasesProps> = ({
           </span>
         </Button>
       </div>
-      {validationError && (
+      {hasNothing && (
         <div className="mt-4 text-center">
           <Text variant="bodySm" className="text-red-600" color="critical">
-            {validationError}
+            Please select or add at least one prompt.
           </Text>
         </div>
       )}
