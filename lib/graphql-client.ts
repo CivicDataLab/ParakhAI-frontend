@@ -1,10 +1,11 @@
 'use client';
 
-import { GraphQLClient } from 'graphql-request';
 import React from 'react';
-import { getFreshToken } from './rest-client';
-import { logout } from './auth';
+import { GraphQLClient } from 'graphql-request';
 import { useAppSession } from '@/hooks/use-app-session';
+import { logout } from './auth';
+import { withoutRequest } from './request-error';
+import { getFreshToken } from './rest-client';
 
 export function getGraphQLEndpoint(): string {
   const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL;
@@ -70,23 +71,15 @@ export async function graphqlRequest<T = any>(
 
   try {
     return await client.request<T>(query, variables);
-  } catch (error: any) {
-    const endpoint = getGraphQLEndpoint();
+  } catch (caught) {
+    // Keep what the server said, and drop the copy of the request: it holds the person's own words
+    const error = withoutRequest(caught);
     console.error('GraphQL request failed:', {
-      endpoint,
+      endpoint: getGraphQLEndpoint(),
       error: error?.message,
-      response: error?.response,
-      data: error?.response?.data,
+      status: error?.response?.status,
       errors: error?.response?.errors,
     });
-
-    if (error?.response?.errors) {
-      const graphqlErrors = error.response.errors.map((e: any) => e.message).join('; ');
-      const enhancedError = new Error(`GraphQL Error: ${graphqlErrors}`);
-      (enhancedError as any).response = error.response;
-      throw enhancedError;
-    }
-
     throw error;
   }
 }

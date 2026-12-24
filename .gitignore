@@ -52,3 +52,6 @@ code-quality.md
 craft-standard.md
 qc.md
 safety-review.md
+
+# local worktrees
+.worktrees/
