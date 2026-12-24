@@ -14,7 +14,13 @@ const LONGEST_CHOICE = 60;
 
 export const IN_ALL_COLUMNS = '';
 
-export const columnId = (place: number) => `c${place}`;
+/**
+ * What the table knows a column by. A used one goes by its name, because the table names its filter after
+ * the id when the heading holds more than words. The others go by their place: a library can have a column
+ * of its own with the same name.
+ */
+export const columnId = (columns: string[], usedColumns: number, place: number) =>
+  place < usedColumns ? columns[place] : `c${place}`;
 
 export type FilterableColumn = {
   id: string;
@@ -35,14 +41,21 @@ const inOrder = (one: string, other: string) =>
   one.localeCompare(other, undefined, { numeric: true });
 
 export function filterableColumns(table: LibraryTable): FilterableColumn[] {
-  return table.columns.flatMap((_name, place) => {
+  const { columns, usedColumns } = table;
+  return columns.flatMap((_name, place) => {
     const values = Array.from(new Set(table.rows.map((row) => row.values[place])));
     if (values.length < 2) return [];
     const canChoose =
       place > 0 &&
       values.length <= MOST_CHOICES &&
       values.every((value) => value.length <= LONGEST_CHOICE);
-    return [{ id: columnId(place), place, values: canChoose ? values.sort(inOrder) : null }];
+    return [
+      {
+        id: columnId(columns, usedColumns, place),
+        place,
+        values: canChoose ? values.sort(inOrder) : null,
+      },
+    ];
   });
 }
 

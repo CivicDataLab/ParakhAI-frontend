@@ -68,11 +68,11 @@ export function SelectedPrompts(props: SelectedPromptsProps) {
         <SelectionSummary picks={picks} limit={limit} checks={checks} />
         {picks.length > 0 && (
           <Button
-            kind="tertiary"
+            kind="secondary"
             size="slim"
-            icon={<Icon source={IconDownload} size={16} />}
+            icon={<Icon source={IconDownload} size={16} color="highlight" />}
             onClick={download}
-            className={styles.download}
+            className={`${styles.download} !rounded-[8px]`}
           >
             Download CSV
           </Button>

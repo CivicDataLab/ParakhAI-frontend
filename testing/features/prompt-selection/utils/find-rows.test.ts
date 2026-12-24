@@ -30,7 +30,7 @@ describe('which columns can be filtered, and how', () => {
   it('asks for words in the prompt, and in a column with many or long values', () => {
     const many = Array.from({ length: 51 }, (_, n) => [`Prompt ${n}`, `Topic ${n}`, 'x'.repeat(n)]);
     expect(filterableColumns(table(['Prompt', 'Topic', 'Note'], many))).toEqual([
-      { id: 'c0', place: 0, values: null },
+      { id: 'Prompt', place: 0, values: null },
       { id: 'c1', place: 1, values: null },
       { id: 'c2', place: 2, values: null },
     ]);
@@ -39,6 +39,17 @@ describe('which columns can be filtered, and how', () => {
       ['Two', 'y'],
     ];
     expect(filterableColumns(table(['Prompt', 'Note'], long))[1].values).toBeNull();
+  });
+
+  it('tells a column that is used from the library’s own of the same name', () => {
+    const twice = table(
+      ['Input', 'Input'],
+      [
+        ['One', 'x'],
+        ['Two', 'y'],
+      ]
+    );
+    expect(filterableColumns(twice).map((column) => column.id)).toEqual(['Input', 'c1']);
   });
 
   it('offers nothing for a column that says the same everywhere', () => {
@@ -72,7 +83,7 @@ describe('finding prompts', () => {
 
   it('keeps only rows that fit every filter and the search', () => {
     const wheat = { field: 'c1', condition: 'in' as const, value: '1' };
-    const water = { field: 'c0', condition: 'icontains' as const, value: 'Water' };
+    const water = { field: 'Prompt', condition: 'icontains' as const, value: 'Water' };
     expect(found({ filters: [wheat, water] })).toEqual(['key-2']);
     expect(found({ filters: [wheat], search: 'enough' })).toEqual(['key-3']);
     expect(found({ filters: [wheat], search: 'rice' })).toEqual([]);

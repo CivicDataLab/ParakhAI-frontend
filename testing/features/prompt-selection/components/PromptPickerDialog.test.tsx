@@ -1,6 +1,6 @@
 import React from 'react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PromptPickerDialog } from '@/features/prompt-selection/components/PromptPickerDialog';
 import type { PickedPrompt } from '@/features/prompt-selection/types/prompt-selection';
 import {
@@ -9,7 +9,7 @@ import {
   tickPrompts,
   untickPrompts,
 } from '@/features/prompt-selection/utils/picks';
-import { fireEvent, render, screen, waitFor, within } from '../../../utils';
+import { act, fireEvent, render, screen, waitFor, within } from '../../../utils';
 import { BIAS, MISINFORMATION, pick, picks as somePicks } from '../samples';
 
 const request = vi.fn();
@@ -89,6 +89,18 @@ describe('the box to choose prompts of a library', () => {
     onClose.mockReset();
     request.mockReset();
     answer();
+    // A tooltip measures itself, which the test browser can't do
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('shows every column, the prompt and its answer first, and reads the library once', async () => {
@@ -163,6 +175,46 @@ describe('the box to choose prompts of a library', () => {
     // Its own button still closes it
     await user.click(button('Filter S.No.'));
     await waitFor(() => expect(screen.queryByPlaceholderText('Contains…')).toBeNull());
+  });
+
+  it('says beside the columns that are used that only those are', async () => {
+    render(<Picker />);
+    await box(1);
+    const text = 'Only the Input and Expected Output columns are used for the evaluation.';
+    expect(screen.getAllByRole('button', { name: /^About/ })).toHaveLength(2);
+
+    act(() => button('About the Input column').focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(text);
+    act(() => button('Done').focus());
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+
+    // A press opens it too, for a screen without a pointer to hold over it
+    await userEvent.click(button('About the Expected Output column'));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(text);
+  });
+
+  it('names one column when the library has no expected answers', async () => {
+    answer({ expectedOutputColumn: null });
+    render(<Picker />);
+    await box(1);
+    act(() => button('About the Input column').focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Only the Input column is used for the evaluation.'
+    );
+  });
+
+  it('keeps the name of a used column on its filter, without the icon', async () => {
+    render(<Picker />);
+    await box(1);
+    await userEvent.click(button('Filter Input'));
+    const value = await screen.findByRole('textbox', { name: /value/i });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^About/, hidden: true })).toHaveLength(2);
+    fireEvent.change(value, { target: { value: 'Prompt 7' } });
+    fireEvent.click(button('Apply'));
+    await waitFor(() => expect(shown()).toEqual(['Prompt 7']));
+    expect(screen.queryByText(/\bc0\b/)).toBeNull();
+    expect(button('Filter Expected Output')).toBeInTheDocument();
   });
 
   it('selects the first 20, or the last or random ones instead', async () => {

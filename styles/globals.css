@@ -5595,7 +5595,8 @@ table th {
   transform: none;
 }
 
-/* A column's filter opens in front of the window its table is in */
-[class*='ColumnFilterPopover'] {
+/* A column's filter and a tooltip open in front of the window they belong to */
+[class*='ColumnFilterPopover'],
+[class*='Tooltip-module_Content'] {
   z-index: var(--z-max, 99999);
 }

@@ -12,6 +12,7 @@ import {
 import type { LibraryRow } from '../types/prompt-selection';
 import { columnId, type FilterableColumn } from '../utils/find-rows';
 import styles from './prompt-selection.module.scss';
+import { UsedColumnHeading } from './UsedColumnHeading';
 
 const FIRST_PAGE = { limit: 25, offset: 0 };
 
@@ -153,9 +154,12 @@ const toColumns = (names: string[], usedColumns: number): ColumnDef<LibraryRow>[
     cell: ({ row }) => <PromptBox row={row.original} />,
   },
   ...names.map((name, place): ColumnDef<LibraryRow> => ({
-    id: columnId(place),
+    id: columnId(names, usedColumns, place),
     accessorFn: (row) => row.values[place],
-    header: name,
+    header:
+      place < usedColumns
+        ? () => <UsedColumnHeading name={name} used={names.slice(0, usedColumns)} />
+        : name,
     enableSorting: false,
     cell: ({ row }) => (
       <div className={place < usedColumns ? styles.promptText : styles.otherText}>

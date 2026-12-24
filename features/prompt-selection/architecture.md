@@ -222,6 +222,11 @@ No contract change.
   `LibraryPromptsTable` lets its list scroll, which the window would stop.
 - An open filter doesn't close when another filter's button is pressed, because that button keeps its click to itself.
   `LibraryPromptsTable` moves the keyboard's place to the button, which closes it.
+- The table names a filter after its column's heading only when that is plain text, and after the column's id otherwise.
+  Input and Expected Output have an icon in theirs, so their ids are their names (`columnId`).
+- A filter's pop-up repeats the heading as its title and starts at the first button in it. `UsedColumnHeading` leaves its
+  icon out there, or the tooltip would open over the filter.
+- A tooltip opens behind the window unless it is given a place in front (`styles/globals.css`).
 - The table's bar of page buttons shrinks, and gets a scrollbar, unless it is told not to.
 - The arrows of a number field are buttons that would submit a form, so `TakePrompts` isn't one.
 - A filter's chosen values come back joined by commas, so they are sent as places in the list.
@@ -260,7 +265,9 @@ For a maker, and again for an evaluator opening an accepted assignment; at deskt
 - [ ] A search or filter that finds nothing still shows the headings and the filters.
 - [ ] In the box, the heading row is light violet with a line under it, also at the left above the tick boxes. The cells of
       Input and Expected Output are very light yellow, also in IndicSafe, which has its own "Prompt".
-- [ ] "Download CSV" is small, with its icon, at the right just above the selected prompts.
+- [ ] The icon beside Input and Expected Output says only those are used, in front of the box, on pointing, by keyboard and
+      on a press.
+- [ ] "Download CSV" is a small button with its icon, at the right just above the selected prompts.
 - [ ] In the selected prompts, the prompt and answer are wide and From is narrow; on a phone the table scrolls.
 - [ ] Choose more metrics than the prompts fit: every prompt stays, and the extra ones are counted in red.
 - [ ] Take first, last and random; a number too high turns the field red and Select off.

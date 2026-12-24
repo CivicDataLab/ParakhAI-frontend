@@ -132,7 +132,7 @@
 }
 
 .aboveTable .download.download {
-  margin-bottom: 4px;
+  margin-bottom: 8px;
 }
 
 .download.download > span {
@@ -253,6 +253,21 @@
 
 .libraryTable th:first-child {
   z-index: 2;
+}
+
+.usedHeading {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.info {
+  display: inline-flex;
+  padding: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  cursor: help;
 }
 
 /* The cells the evaluation uses: the prompt, and the expected answer where the library has one */
