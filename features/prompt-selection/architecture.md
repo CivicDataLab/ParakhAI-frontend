@@ -258,7 +258,9 @@ For a maker, and again for an evaluator opening an accepted assignment; at deskt
 - [ ] The yellow box above the chosen libraries; its number follows the chosen modules.
 - [ ] Change a module or metric, wait a second and reload: the change is still there.
 - [ ] A search or filter that finds nothing still shows the headings and the filters.
-- [ ] In the box, Input and Expected Output stand out in light violet, also in IndicSafe, which has its own "Prompt".
+- [ ] In the box, the heading row is light violet with a line under it, also at the left above the tick boxes. The cells of
+      Input and Expected Output are very light yellow, also in IndicSafe, which has its own "Prompt".
+- [ ] "Download CSV" is small, with its icon, at the right just above the selected prompts.
 - [ ] In the selected prompts, the prompt and answer are wide and From is narrow; on a phone the table scrolls.
 - [ ] Choose more metrics than the prompts fit: every prompt stays, and the extra ones are counted in red.
 - [ ] Take first, last and random; a number too high turns the field red and Select off.

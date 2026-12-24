@@ -122,6 +122,23 @@
   gap: 8px 12px;
 }
 
+/* The counts, and the download at the right, just above the selected prompts */
+.aboveTable {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0 16px;
+}
+
+.aboveTable .download.download {
+  margin-bottom: 4px;
+}
+
+.download.download > span {
+  font-size: var(--font-size-75);
+}
+
 .summary {
   display: flex;
   flex-direction: column;
@@ -221,13 +238,16 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background-color: var(--surface-default);
+  background-color: var(--base-violet-solid-3);
+  border-bottom: 1px solid var(--border-highlight-subdued);
 }
 
-.libraryTable th:first-child,
-.libraryTable td:first-child {
+.libraryTable :is(th, td):first-child {
   position: sticky;
   left: 0;
+}
+
+.libraryTable td:first-child {
   background-color: var(--surface-default);
 }
 
@@ -235,12 +255,15 @@
   z-index: 2;
 }
 
-/* The columns the evaluation uses: the prompt, and the expected answer where the library has one. The
-   doubled name wins over the table's own padding, which leaves the first of them none */
-.libraryTable.libraryTable :is(th, td):nth-child(2),
-.withAnswers.withAnswers :is(th, td):nth-child(3) {
+/* The cells the evaluation uses: the prompt, and the expected answer where the library has one */
+.libraryTable td:nth-child(2),
+.withAnswers td:nth-child(3) {
+  background-color: #fffbe5;
+}
+
+/* The table leaves this column no room at the left; the doubled name wins over that */
+.libraryTable.libraryTable :is(th, td):nth-child(2) {
   padding-left: 16px;
-  background-color: var(--base-violet-solid-3);
 }
 
 .libraryTable .promptText {

@@ -122,7 +122,13 @@ describe('the selected prompts', () => {
       names.push(this.download);
     });
     render(show(selection({ picks: picks(15) })));
-    fireEvent.click(button('Download CSV'));
+    const download = button('Download CSV');
+    expect(download.querySelector('svg')).not.toBeNull();
+    // Just above the table, below the buttons beside the heading
+    const { DOCUMENT_POSITION_FOLLOWING: AFTER } = Node;
+    expect(button('Add your own prompt').compareDocumentPosition(download)).toBe(AFTER);
+    expect(download.compareDocumentPosition(screen.getByRole('table'))).toBe(AFTER);
+    fireEvent.click(download);
     expect(names).toEqual(['selected-prompts.csv']);
     expect((await files[0].text()).trim().split('\r\n')).toHaveLength(16);
   });

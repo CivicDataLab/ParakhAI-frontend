@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
-import { Button, Text } from 'opub-ui';
+import { IconDownload } from '@tabler/icons-react';
+import { Button, Icon, Text } from 'opub-ui';
 import type { PromptSelection } from '../hooks/use-prompt-selection';
 import type { Check, PickedPrompt } from '../types/prompt-selection';
 import { saveAsFile } from '../utils/save-as-file';
@@ -52,11 +53,6 @@ export function SelectedPrompts(props: SelectedPromptsProps) {
           <Text variant="bodySm" color="subdued" role="status">
             {SAVE_NOTES[saveState]}
           </Text>
-          {picks.length > 0 && (
-            <Button kind="tertiary" onClick={download}>
-              Download CSV
-            </Button>
-          )}
           <Button
             kind="secondary"
             disabled={picks.length >= limit}
@@ -68,7 +64,20 @@ export function SelectedPrompts(props: SelectedPromptsProps) {
         </div>
       </div>
 
-      <SelectionSummary picks={picks} limit={limit} checks={checks} />
+      <div className={styles.aboveTable}>
+        <SelectionSummary picks={picks} limit={limit} checks={checks} />
+        {picks.length > 0 && (
+          <Button
+            kind="tertiary"
+            size="slim"
+            icon={<Icon source={IconDownload} size={16} />}
+            onClick={download}
+            className={styles.download}
+          >
+            Download CSV
+          </Button>
+        )}
+      </div>
 
       {saveState === 'failed' && (
         <Problem onRetry={() => void selection.flush()}>{selection.saveError}</Problem>
