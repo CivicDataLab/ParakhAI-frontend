@@ -6,7 +6,7 @@ import type { ChosenLibrary } from '../api/use-chosen-libraries';
 import { useFirstPrompts, type FirstPrompts } from '../hooks/use-first-prompts';
 import type { PromptSelection } from '../hooks/use-prompt-selection';
 import type { Check, LibraryRow, PickedPrompt, PickMethod } from '../types/prompt-selection';
-import { describePicks } from '../utils/picks';
+import { describePicks, picksLost } from '../utils/picks';
 import { mayDropEdits, mayDropLibrary } from './ask-first';
 import { Problem } from './Problem';
 import styles from './prompt-selection.module.scss';
@@ -26,7 +26,7 @@ type ChosenLibrariesProps = {
  */
 export function ChosenLibraries(props: ChosenLibrariesProps) {
   const { orgId, selection, libraries, limit, checks } = props;
-  const { picks, tick, untick } = selection;
+  const { picks, tick, take, untick } = selection;
 
   // A library that was only ticked starts with its first prompts
   const firstPrompts = useFirstPrompts(orgId, selection, limit);
@@ -36,9 +36,14 @@ export function ChosenLibraries(props: ChosenLibrariesProps) {
   const [open, setOpen] = useState<{ id: string; title: string } | null>(null);
   const openId = open?.id;
   const onTick = useCallback(
-    (rows: LibraryRow[], method: PickMethod | null) => openId && tick(openId, rows, limit, method),
+    (rows: LibraryRow[]) => openId && tick(openId, rows, limit),
     [openId, tick, limit]
   );
+  const onTake = (shown: LibraryRow[], taken: LibraryRow[], method: PickMethod | null) => {
+    if (openId && mayDropEdits(picksLost(picks, openId, shown, taken))) {
+      take(openId, shown, taken, limit, method);
+    }
+  };
   const onUntick = useCallback(
     (rowKeys: string[]) => {
       const going = picks.filter((p) => p.datasetId === openId && rowKeys.includes(p.rowKey));
@@ -87,6 +92,7 @@ export function ChosenLibraries(props: ChosenLibrariesProps) {
           limit={limit}
           checks={checks}
           onTick={onTick}
+          onTake={onTake}
           onUntick={onUntick}
           onClose={close}
         />

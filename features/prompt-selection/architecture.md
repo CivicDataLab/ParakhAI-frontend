@@ -72,6 +72,8 @@ n/a — the backend stores it. Nothing is kept in the browser's storage.
 - **The evaluation itself is still opening, or didn't open in full** (or its checks didn't load): the page says
   so and never saves over the draft, on Back or otherwise. It used to replace the stored settings with a blank or
   default page.
+- **The page is rebuilt on the spot** (a developer's code change does it): the choice is asked for again. It used to get
+  the answer from when the page was opened, and saved that over newer changes.
 - **Two tabs:** the last save wins.
 
 ### Load & cost
@@ -157,13 +159,16 @@ Shows what will run, how much more fits and what each check gets, and lets a per
    Each chosen library has a line saying what was picked: "First 20 prompts", or "7 picked, 1 edited".
 2. "Choose prompts" opens the box: every column of the library, a search in all of them or one, a filter on each column
    that has more than one value, 25 rows a page (up to a hundred), and a tick per prompt or for the page.
-3. "Take" selects the first, last or random so many at once, 20 unless changed. It adds to what is selected, picks only
-   among prompts that match the search and filters, and goes up to the number shown beside it.
+3. "Take" makes the first, last or random so many the ones selected here, 20 unless changed (user, 2026-12-24: adding to
+   what was selected was confusing). It works on the prompts that match the search and filters, and leaves the
+   library's other selected prompts alone, so 10 can be taken from each topic in turn. It goes up to all that match, or
+   to the room that prompts from elsewhere leave.
 4. Only the rows scroll. The search, the page buttons, the counts and Done stay in sight.
 5. "Clear this library's 20" empties this library. If it is still empty when the box closes, it is no longer used.
 6. Selected prompts are listed with where each came from, to edit or remove. "Add your own prompt" adds one, with an
    optional expected answer. "Download CSV" gives all of them, with the column names a prompt library uses.
-7. The counts say how many are selected, how many are left, and how many each check gets. A prompt without an expected
+7. The counts say how many are selected, how many are left or, in red, extra, and how many each check gets. Changing the
+   modules or metrics never removes a selected prompt, even when fewer fit. A prompt without an expected
    answer is left out of Misinformation, not refused, and its row says so.
 8. Run is off with nothing selected, with too many, while a library loads, or when a chosen check would get no prompts,
    with the reason in words.
@@ -253,6 +258,9 @@ For a maker, and again for an evaluator opening an accepted assignment; at deskt
 - [ ] The yellow box above the chosen libraries; its number follows the chosen modules.
 - [ ] Change a module or metric, wait a second and reload: the change is still there.
 - [ ] A search or filter that finds nothing still shows the headings and the filters.
+- [ ] In the box, Input and Expected Output stand out in light violet, also in IndicSafe, which has its own "Prompt".
+- [ ] In the selected prompts, the prompt and answer are wide and From is narrow; on a phone the table scrolls.
+- [ ] Choose more metrics than the prompts fit: every prompt stays, and the extra ones are counted in red.
 - [ ] Take first, last and random; a number too high turns the field red and Select off.
 - [ ] At the limit: boxes off, the reason shown, "Clear this library's …" frees places.
 - [ ] The box while loading and after a library that failed to load.

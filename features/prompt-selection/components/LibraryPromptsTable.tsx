@@ -17,6 +17,8 @@ const FIRST_PAGE = { limit: 25, offset: 0 };
 
 type LibraryPromptsTableProps = {
   columns: string[];
+  /** How many of the first columns the evaluation uses; they stand out */
+  usedColumns: number;
   filterable: FilterableColumn[];
   /** The prompts that fit the search and the filters */
   found: LibraryRow[];
@@ -25,13 +27,14 @@ type LibraryPromptsTableProps = {
   isFull: boolean;
   filters: TableFiltersState;
   onFiltersChange: (filters: TableFiltersState) => void;
-  onTick: (rows: LibraryRow[], method: null) => void;
+  onTick: (rows: LibraryRow[]) => void;
   onUntick: (rowKeys: string[]) => void;
 };
 
 /** A library's prompts with all its columns, a page at a time, to tick. Only the rows scroll. */
 export function LibraryPromptsTable(props: LibraryPromptsTableProps) {
-  const { columns, filterable, found, ticked, isFull, filters, onTick, onUntick } = props;
+  const { columns, usedColumns, filterable, found, ticked, isFull, filters, onTick, onUntick } =
+    props;
   const frame = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(FIRST_PAGE);
 
@@ -48,7 +51,7 @@ export function LibraryPromptsTable(props: LibraryPromptsTableProps) {
     () => ({ rows, ticked: new Set(ticked), isFull, onTick, onUntick }),
     [rows, ticked, isFull, onTick, onUntick]
   );
-  const tableColumns = useMemo(() => toColumns(columns), [columns]);
+  const tableColumns = useMemo(() => toColumns(columns, usedColumns), [columns, usedColumns]);
   const tableFilters = useMemo(() => filterable.map(toFilter), [filterable]);
   const shownPage = useMemo(() => ({ limit: page.limit, offset }), [page.limit, offset]);
 
@@ -67,7 +70,7 @@ export function LibraryPromptsTable(props: LibraryPromptsTableProps) {
   return (
     <div
       ref={frame}
-      className={styles.libraryTable}
+      className={`${styles.libraryTable} ${usedColumns > 1 ? styles.withAnswers : ''}`}
       onPointerDown={closeOtherFilter}
       onWheel={letFilterScroll}
       onTouchMove={letFilterScroll}
@@ -119,7 +122,7 @@ function PageBox() {
       labelHidden
       checked={isDone || (tickedHere.length > 0 && 'indeterminate')}
       disabled={!isDone && (isFull || rows.length === 0)}
-      onChange={() => (isDone ? onUntick(tickedHere.map((row) => row.rowKey)) : onTick(rows, null))}
+      onChange={() => (isDone ? onUntick(tickedHere.map((row) => row.rowKey)) : onTick(rows))}
     >
       {isDone ? 'Unpick the prompts on this page' : 'Pick every prompt on this page'}
     </Checkbox>
@@ -135,14 +138,14 @@ function PromptBox({ row }: { row: LibraryRow }) {
       labelHidden
       checked={isTicked}
       disabled={isFull && !isTicked}
-      onChange={() => (isTicked ? onUntick([row.rowKey]) : onTick([row], null))}
+      onChange={() => (isTicked ? onUntick([row.rowKey]) : onTick([row]))}
     >
       {`Pick prompt: ${row.testInput}`}
     </Checkbox>
   );
 }
 
-const toColumns = (names: string[]): ColumnDef<LibraryRow>[] => [
+const toColumns = (names: string[], usedColumns: number): ColumnDef<LibraryRow>[] => [
   {
     id: 'tick',
     enableSorting: false,
@@ -155,7 +158,7 @@ const toColumns = (names: string[]): ColumnDef<LibraryRow>[] => [
     header: name,
     enableSorting: false,
     cell: ({ row }) => (
-      <div className={place === 0 ? styles.promptText : styles.otherText}>
+      <div className={place < usedColumns ? styles.promptText : styles.otherText}>
         {row.original.values[place] || '–'}
       </div>
     ),

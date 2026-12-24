@@ -5,7 +5,7 @@ import styles from './prompt-selection.module.scss';
 
 type SelectionSummaryProps = { picks: PickedPrompt[]; limit: number; checks: Check[] };
 
-/** How many prompts are selected, how many more fit, and how many each check will judge. */
+/** How many prompts are selected, how many more fit or are extra, and how many each check will judge. */
 export function SelectionSummary({ picks, limit, checks }: SelectionSummaryProps) {
   const left = limit - picks.length;
   const wontRun = picks.filter(
@@ -18,8 +18,8 @@ export function SelectionSummary({ picks, limit, checks }: SelectionSummaryProps
         <Text variant="bodyMd" fontWeight="semibold">
           {picks.length} of {limit} prompts selected
         </Text>
-        <Text variant="bodyMd" color="subdued">
-          {left >= 0 ? `${left} left` : `${-left} too many`}
+        <Text variant="bodyMd" color={left >= 0 ? 'subdued' : 'critical'}>
+          {left >= 0 ? `${left} left` : `${-left} extra`}
         </Text>
       </div>
       {checks.length > 0 && (

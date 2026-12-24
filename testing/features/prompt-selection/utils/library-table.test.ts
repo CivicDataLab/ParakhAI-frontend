@@ -12,26 +12,11 @@ const answer = (changes = {}) => ({
 });
 
 describe('a library as the browser holds it', () => {
-  it('marks another column that has the name of the one that runs', () => {
-    const { columns, rows } = toLibraryTable({
-      status: 'OK',
-      columns: ['Prompt', 'Language', 'test_input'],
-      promptColumn: 'test_input',
-      expectedOutputColumn: null,
-      hasMore: false,
-      items: [{ rowKey: 'key', values: ['In English', 'Bengali', 'In Bengali'] }],
-    });
-    expect(columns).toEqual(['Prompt', 'Prompt (not used)', 'Language']);
-    expect(rows[0]).toMatchObject({
-      testInput: 'In Bengali',
-      values: ['In Bengali', 'In English', 'Bengali'],
-    });
-  });
-
   it('puts the prompt and its answer first, then every other column in its own order', () => {
     expect(toLibraryTable(answer())).toEqual({
       status: 'OK',
-      columns: ['Prompt', 'Expected answer', 'S.No.', 'Topic'],
+      columns: ['Input', 'Expected Output', 'S.No.', 'Topic'],
+      usedColumns: 2,
       hasMore: false,
       rows: [
         {
@@ -52,8 +37,30 @@ describe('a library as the browser holds it', () => {
         items: [{ rowKey: 'k1', values: ['When to sow?', null] }],
       })
     );
-    expect(table.columns).toEqual(['Prompt', 'Topic']);
+    expect(table.columns).toEqual(['Input', 'Topic']);
+    expect(table.usedColumns).toBe(1);
     expect(table.rows[0]).toMatchObject({ expectedOutput: null, values: ['When to sow?', ''] });
+  });
+
+  it('writes column names as titles, and keeps two that would read the same apart', () => {
+    const names = ['Prompt', 'Category', 'test_input', 'category', 'test_id', 'SourceFile'];
+    const more = ['Risk_Type (Original)', 'FAQ link', 'विषय', '_', 'résumé'];
+    const { columns } = toLibraryTable(
+      answer({ columns: [...names, ...more], expectedOutputColumn: null, items: [] })
+    );
+    expect(columns).toEqual([
+      'Input',
+      'Prompt',
+      'Category',
+      'category',
+      'Test Id',
+      'Source File',
+      'Risk Type (Original)',
+      'FAQ Link',
+      'विषय',
+      '_',
+      'Résumé',
+    ]);
   });
 
   it('is empty when the library cannot be listed', () => {
@@ -61,6 +68,7 @@ describe('a library as the browser holds it', () => {
     expect(toLibraryTable(answer({ status: 'CANNOT_BE_LISTED', ...nothing }))).toEqual({
       status: 'CANNOT_BE_LISTED',
       columns: [],
+      usedColumns: 0,
       hasMore: false,
       rows: [],
     });

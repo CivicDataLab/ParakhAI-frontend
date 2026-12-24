@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PromptPickerDialog } from '@/features/prompt-selection/components/PromptPickerDialog';
 import type { PickedPrompt } from '@/features/prompt-selection/types/prompt-selection';
-import { describePicks, tickPrompts, untickPrompts } from '@/features/prompt-selection/utils/picks';
+import {
+  describePicks,
+  takePrompts,
+  tickPrompts,
+  untickPrompts,
+} from '@/features/prompt-selection/utils/picks';
 import { fireEvent, render, screen, waitFor, within } from '../../../utils';
 import { BIAS, MISINFORMATION, pick, picks as somePicks } from '../samples';
 
@@ -43,7 +48,10 @@ function Picker({ limit = 83, start = [] }: { limit?: number; start?: PickedProm
       picks={picks}
       limit={limit}
       checks={[BIAS, MISINFORMATION]}
-      onTick={(rows, method) => setPicks((now) => tickPrompts(now, 'a', rows, limit, method))}
+      onTick={(rows) => setPicks((now) => tickPrompts(now, 'a', rows, limit))}
+      onTake={(shown, taken, method) =>
+        setPicks((now) => takePrompts(now, 'a', shown, taken, limit, method))
+      }
       onUntick={(rowKeys) => setPicks((now) => untickPrompts(now, 'a', rowKeys))}
       onClose={onClose}
     />
@@ -87,7 +95,7 @@ describe('the box to choose prompts of a library', () => {
     render(<Picker />);
     await box(1);
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
-    expect(headers.slice(1)).toEqual(['Prompt', 'Expected answer', 'S.No.', 'Topic']);
+    expect(headers.slice(1)).toEqual(['Input', 'Expected Output', 'S.No.', 'Topic']);
     expect(screen.getByText('Answer 1')).toBeInTheDocument();
     nextPage();
     searchFor('Prompt 7');
@@ -157,19 +165,15 @@ describe('the box to choose prompts of a library', () => {
     await waitFor(() => expect(screen.queryByPlaceholderText('Contains…')).toBeNull());
   });
 
-  it('selects the first 20, or the last or random ones', async () => {
+  it('selects the first 20, or the last or random ones instead', async () => {
     render(<Picker />);
     await box(1);
     take({});
     expect(picked.map((one) => one.rowKey)).toEqual(ITEMS.slice(0, 20).map((one) => one.rowKey));
     expect(describePicks(picked)).toBe('First 20 prompts');
 
-    fireEvent.click(button("Clear this library's 20"));
-    expect(picked).toEqual([]);
     take({ method: 'LAST', count: '2' });
     expect(picked.map((one) => one.rowKey)).toEqual(['key-59', 'key-60']);
-
-    fireEvent.click(button("Clear this library's 2"));
     take({ method: 'RANDOM', count: '9' });
     expect(new Set(picked.map((one) => one.rowKey)).size).toBe(9);
     expect(describePicks(picked)).toBe('Random 9 prompts');
@@ -188,20 +192,29 @@ describe('the box to choose prompts of a library', () => {
     expect(picked).toHaveLength(3);
   });
 
-  it('adds to what is picked, and goes no further than the limit allows', async () => {
+  it('counts what is already picked here, so the whole library can be taken when it fits', async () => {
+    render(<Picker limit={125} start={[...somePicks(20), ...somePicks(63, 'b')]} />);
+    await box(1);
+    // 42 are left, and 20 of these are already picked: all 60 fit
+    expect(screen.getByText('42 left')).toBeInTheDocument();
+    expect(howMany('How many (up to 60)')).toBeInTheDocument();
+    take({ count: '22' });
+    expect(picked).toHaveLength(85);
+    expect(describePicks(picked.filter((one) => one.datasetId === 'a'))).toBe('First 22 prompts');
+  });
+
+  it('goes no further than the room other prompts leave', async () => {
     render(<Picker limit={30} start={[pick(1), ...somePicks(4, null)]} />);
     await box(1);
-    expect(howMany('How many (up to 25)')).toHaveValue(20);
-    fireEvent.change(howMany(), { target: { value: '26' } });
+    expect(howMany('How many (up to 26)')).toHaveValue(20);
+    fireEvent.change(howMany(), { target: { value: '27' } });
     expect(button('Select')).toHaveAttribute('aria-disabled', 'true');
-    take({ count: '25' });
+    take({ count: '26' });
     expect(picked).toHaveLength(30);
-    expect(picked[5].rowKey).toBe('key-2');
-    expect(button('Select')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText(/most that can run/)).toBeInTheDocument();
   });
 
-  it('takes only from the prompts that match, and says so as picked by hand', async () => {
+  it('takes among the prompts that match, and keeps those picked under another filter', async () => {
     render(<Picker />);
     await box(1);
     await filterTopic('Wheat');
@@ -209,6 +222,22 @@ describe('the box to choose prompts of a library', () => {
     take({ count: '3' });
     expect(picked.map((one) => one.rowKey)).toEqual(['key-2', 'key-4', 'key-6']);
     expect(describePicks(picked)).toBe('3 picked');
+
+    fireEvent.click(button('Clear all'));
+    await filterTopic('Rice, paddy');
+    take({ count: '2' });
+    expect(picked.map((one) => one.rowKey)).toEqual(['key-2', 'key-4', 'key-6', 'key-1', 'key-3']);
+  });
+
+  it('can still take fewer when too many are selected', async () => {
+    render(<Picker limit={10} start={somePicks(25)} />);
+    await box(1);
+    expect(screen.getByText('25 of 10 prompts selected')).toBeInTheDocument();
+    expect(screen.getByText('15 extra')).toBeInTheDocument();
+    expect(screen.queryByText(/most that can run/)).toBeNull();
+    expect(howMany('How many (up to 10)')).toHaveValue(10);
+    take({});
+    expect(picked).toHaveLength(10);
   });
 
   it('stops at the limit, and unticking frees a place', async () => {

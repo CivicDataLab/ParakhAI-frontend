@@ -23,8 +23,12 @@ type PickingProps = {
   /** Every prompt selected for the evaluation, from anywhere: they share one limit */
   picks: PickedPrompt[];
   limit: number;
-  /** `method` is set when these are the library's first, last or random prompts */
-  onTick: (rows: LibraryRow[], method: PickMethod | null) => void;
+  onTick: (rows: LibraryRow[]) => void;
+  /**
+   * Of the prompts `shown`, pick exactly the `taken` ones. `method` is set when that makes them the
+   * library's first, last or random prompts
+   */
+  onTake: (shown: LibraryRow[], taken: LibraryRow[], method: PickMethod | null) => void;
   onUntick: (rowKeys: string[]) => void;
 };
 
@@ -81,7 +85,7 @@ export function PromptPickerDialog(props: PromptPickerDialogProps) {
         <div className={styles.pickerFooter}>
           <div>
             <SelectionSummary picks={picks} limit={limit} checks={checks} />
-            {picks.length >= limit && (
+            {picks.length === limit && (
               <Text as="p" variant="bodySm" color="subdued">
                 That is the most that can run with the checks you&apos;ve chosen.
               </Text>
@@ -110,7 +114,8 @@ export function PromptPickerDialog(props: PromptPickerDialogProps) {
 type PickFromTableProps = PickingProps & { table: LibraryTable; ticked: string[] };
 
 /** Search, filter and take, above the prompts that fit. */
-function PickFromTable({ table, ticked, picks, limit, onTick, onUntick }: PickFromTableProps) {
+function PickFromTable(props: PickFromTableProps) {
+  const { table, ticked, picks, limit, onTick, onTake, onUntick } = props;
   const [search, setSearch] = useState('');
   const [searchIn, setSearchIn] = useState(IN_ALL_COLUMNS);
   const [filters, setFilters] = useState<TableFiltersState>([]);
@@ -123,14 +128,15 @@ function PickFromTable({ table, ticked, picks, limit, onTick, onUntick }: PickFr
   );
   const isNarrowed = found.length < table.rows.length;
 
-  // Taking so many at once picks among those not ticked yet
-  const free = useMemo(() => {
+  // Taking so many replaces what is ticked among those found, so only the other prompts use up room
+  const tickedHere = useMemo(() => {
     const isTicked = new Set(ticked);
-    return found.filter((row) => !isTicked.has(row.rowKey));
+    return found.filter((row) => isTicked.has(row.rowKey)).length;
   }, [found, ticked]);
-  const most = Math.max(0, Math.min(limit - picks.length, free.length));
+  const room = limit - (picks.length - tickedHere);
+  const most = Math.max(0, Math.min(room, found.length));
   const take = (method: PickMethod, count: number) =>
-    onTick(takeRows(method, count, free), isNarrowed ? null : method);
+    onTake(found, takeRows(method, count, found), isNarrowed ? null : method);
 
   return (
     <>
@@ -169,6 +175,7 @@ function PickFromTable({ table, ticked, picks, limit, onTick, onUntick }: PickFr
 
       <LibraryPromptsTable
         columns={table.columns}
+        usedColumns={table.usedColumns}
         filterable={filterable}
         found={found}
         ticked={ticked}

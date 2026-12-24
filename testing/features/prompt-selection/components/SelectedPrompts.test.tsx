@@ -51,7 +51,7 @@ describe('the selected prompts', () => {
   it('says how many too many are selected', () => {
     render(show(selection({ picks: picks(3) }), { limit: 2, problem: 'Remove 1.' }));
     expect(screen.getByText('3 of 2 prompts selected')).toBeInTheDocument();
-    expect(screen.getByText('1 too many')).toBeInTheDocument();
+    expect(screen.getByText('1 extra').className).toMatch(/critical/);
     expect(screen.getByRole('alert')).toHaveTextContent('Remove 1.');
   });
 

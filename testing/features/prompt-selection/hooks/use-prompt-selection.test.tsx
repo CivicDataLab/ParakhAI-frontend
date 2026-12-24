@@ -1,6 +1,6 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePromptSelection } from '@/features/prompt-selection/hooks/use-prompt-selection';
 import type { PickedPrompt } from '@/features/prompt-selection/types/prompt-selection';
@@ -65,6 +65,29 @@ describe('usePromptSelection', () => {
     await act(() => vi.advanceTimersByTimeAsync(PAUSE * 2));
     unmount();
     expect(saves()).toEqual([]);
+  });
+
+  it('asks again when the page is rebuilt on the spot, and never brings an older choice back', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let page: ReturnType<typeof usePromptSelection> | undefined;
+    function Page() {
+      page = usePromptSelection({ auditId: '7', orgId: 'org-1' });
+      return null;
+    }
+    const build = (n: number) => (
+      <QueryClientProvider client={client}>
+        <Page key={n} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(build(1));
+    await waitFor(() => expect(page?.loadState).toBe('ready'));
+    act(() => page?.tick('b', [row(5)], 100));
+    await act(() => vi.advanceTimersByTimeAsync(PAUSE));
+    saved = { testDatasetIds: ['a', 'b'], pickedPrompts: [pick(1), pick(5, 'b')] };
+
+    rerender(build(2));
+    await waitFor(() => expect(page?.loadState).toBe('ready'));
+    expect(page?.picks).toEqual([pick(1), pick(5, 'b')]);
   });
 
   it('saves libraries and picks together, once, after a pause', async () => {

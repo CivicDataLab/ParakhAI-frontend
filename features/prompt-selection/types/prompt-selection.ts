@@ -14,6 +14,8 @@ export type LibraryRow = {
 export type LibraryTable = {
   status: PromptRowsStatus;
   columns: string[];
+  /** How many of the first columns an evaluation uses: the prompt, and the expected answer if there is one */
+  usedColumns: number;
   rows: LibraryRow[];
   /** The library is longer than can be listed */
   hasMore: boolean;

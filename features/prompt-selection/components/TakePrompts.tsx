@@ -13,7 +13,7 @@ const METHODS: Array<{ value: PickMethod; label: string }> = [
 ];
 
 type TakePromptsProps = {
-  /** The most that can be selected now */
+  /** The most that can be selected, counting those that already are */
   most: number;
   onTake: (method: PickMethod, count: number) => void;
 };

@@ -5,7 +5,7 @@
  * nothing gives back the same choice.
  */
 import type { LibraryRow, PickMethod, PromptChoice } from '../types/prompt-selection';
-import { tickPrompts, untickPrompts } from './picks';
+import { takePrompts, tickPrompts, untickPrompts } from './picks';
 
 export const addLibrary = (choice: PromptChoice, id: string): PromptChoice =>
   choice.libraryIds.includes(id) ? choice : { ...choice, libraryIds: [...choice.libraryIds, id] };
@@ -24,6 +24,19 @@ export function addPicks(
   method?: PickMethod | null
 ): PromptChoice {
   const picks = tickPrompts(choice.picks, id, rows, limit, method);
+  return picks === choice.picks ? choice : { ...addLibrary(choice, id), picks };
+}
+
+/** Pick exactly the `taken` ones among a library's prompts `shown`, up to the limit all prompts share. */
+export function takePicks(
+  choice: PromptChoice,
+  id: string,
+  shown: LibraryRow[],
+  taken: LibraryRow[],
+  limit: number,
+  method: PickMethod | null
+): PromptChoice {
+  const picks = takePrompts(choice.picks, id, shown, taken, limit, method);
   return picks === choice.picks ? choice : { ...addLibrary(choice, id), picks };
 }
 

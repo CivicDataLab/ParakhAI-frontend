@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useGraphQL } from '@/lib/graphql-client';
 import { saveOneAtATime, type SaveState } from '@/lib/one-save-at-a-time';
@@ -12,7 +12,7 @@ import type {
   PromptChoice,
   PromptWords,
 } from '../types/prompt-selection';
-import { addLibrary, addPicks, removeLibrary, removePicks } from '../utils/choice';
+import { addLibrary, addPicks, removeLibrary, removePicks, takePicks } from '../utils/choice';
 import { editPick, makeOwnPrompt, picksInUse } from '../utils/picks';
 import { readTypedPrompts } from '../utils/typed-prompts';
 
@@ -73,9 +73,11 @@ export function usePromptSelection({ auditId, orgId }: { auditId: string | null;
     )
   );
 
-  // Load what was saved, once; an empty answer is a failed load, not an empty choice
+  // Load what was saved, once; an empty answer is a failed load, not an empty choice. Each opening of the
+  // page asks for itself: an answer kept from an earlier one is older than what was saved since
+  const opening = useId();
   const load = useQuery({
-    queryKey: ['promptChoice', orgId, auditId],
+    queryKey: ['promptChoice', orgId, auditId, opening],
     queryFn: async () => {
       const answer = await request<{ audit: SavedChoice | null }>(
         GET_PROMPT_CHOICE,
@@ -153,6 +155,14 @@ export function usePromptSelection({ auditId, orgId }: { auditId: string | null;
       removeLibrary: (id: string) => change((now) => removeLibrary(now, id)),
       tick: (id: string, rows: LibraryRow[], limit: number, method?: PickMethod | null) =>
         change((now) => addPicks(now, id, rows, limit, method)),
+      /** Pick exactly the `taken` ones among the library's prompts `shown`. */
+      take: (
+        id: string,
+        shown: LibraryRow[],
+        taken: LibraryRow[],
+        limit: number,
+        method: PickMethod | null
+      ) => change((now) => takePicks(now, id, shown, taken, limit, method)),
       /** Remove selected prompts of one library, or of the person's own when `id` is null. */
       untick: (id: string | null, rowKeys: string[]) =>
         change((now) => removePicks(now, id, rowKeys)),

@@ -487,6 +487,20 @@ describe('an evaluation with chosen libraries', () => {
       }
     );
 
+    it('keeps every selected prompt when more are chosen than then fit, and says how many are extra', async () => {
+      choice = { testDatasetIds: ['a'], pickedPrompts: picks(130) };
+      await open();
+      expect(await screen.findByText('130 of 250 prompts selected')).toBeInTheDocument();
+      fireEvent.click(await moduleBox('Fairness'));
+      expect(await screen.findByText('130 of 125 prompts selected')).toBeInTheDocument();
+      expect(screen.getByText('5 extra')).toBeInTheDocument();
+      await waitFor(() => expect(sent('UpdateAudit')).toHaveLength(1), { timeout: 3000 });
+      expect(sent('SavePromptChoice')).toEqual([]);
+
+      fireEvent.click(await moduleBox('Fairness'));
+      expect(await screen.findByText('120 left')).toBeInTheDocument();
+    });
+
     it('saves the ones a new evaluation starts with', async () => {
       searchParams = new URLSearchParams({
         modelId: 'model-1',

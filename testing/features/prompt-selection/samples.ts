@@ -43,6 +43,7 @@ export const picks = (
 export const table = (columns: string[], cells: string[][]): LibraryTable => ({
   status: 'OK',
   columns,
+  usedColumns: 1,
   hasMore: false,
   rows: cells.map((values, n) => ({
     rowKey: `key-${n + 1}`,
@@ -70,6 +71,7 @@ export const selection = (changes: Partial<PromptSelection> = {}): PromptSelecti
   addLibrary: vi.fn(),
   removeLibrary: vi.fn(),
   tick: vi.fn(),
+  take: vi.fn(),
   untick: vi.fn(),
   edit: vi.fn(),
   addOwn: vi.fn(),

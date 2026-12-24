@@ -127,7 +127,7 @@ const COLUMNS: ColumnDef<PickedPrompt>[] = [
   },
   {
     accessorKey: 'expectedOutput',
-    header: 'Expected answer',
+    header: 'Expected Answer',
     enableSorting: false,
     cell: ({ row }) => <ExpectedAnswer pick={row.original} />,
   },

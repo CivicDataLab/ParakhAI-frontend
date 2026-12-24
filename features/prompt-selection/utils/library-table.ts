@@ -12,21 +12,20 @@ export type RawLibraryTable = {
 
 /**
  * The library's table with the prompt first, then its expected answer, then every other column in the
- * library's own order. The prompt and answer get the names the rest of the page uses for them; another
- * column with one of those names is marked, so it is clear which one runs.
+ * library's own order. Those two are named for what an evaluation does with them, since a library can have
+ * another column called "Prompt"; the others get their own names, written as titles.
  */
 export function toLibraryTable(raw: RawLibraryTable): LibraryTable {
   const { status, columns, promptColumn, expectedOutputColumn, hasMore, items } = raw;
   const special = [promptColumn, expectedOutputColumn].filter((name) => name !== null);
   const others = columns.filter((name) => !special.includes(name));
-  const given = ['Prompt', 'Expected answer'].slice(0, special.length);
-  const isGiven = (name: string) =>
-    given.some((one) => one.toLowerCase() === name.trim().toLowerCase());
+  const used = ['Input', 'Expected Output'].slice(0, special.length);
   const places = [...special, ...others].map((name) => columns.indexOf(name));
 
   return {
     status,
-    columns: [...given, ...others.map((name) => (isGiven(name) ? `${name} (not used)` : name))],
+    columns: others.reduce(withTitle, used),
+    usedColumns: used.length,
     rows: items.map(({ rowKey, values }) => {
       const ordered = places.map((place) => values[place] ?? '');
       const expectedOutput = (expectedOutputColumn !== null && ordered[1]) || null;
@@ -34,6 +33,20 @@ export function toLibraryTable(raw: RawLibraryTable): LibraryTable {
     }),
     hasMore,
   };
+}
+
+/** "test_id" as "Test Id" and "SourceFile" as "Source File"; capitals that are there stay. */
+const asTitle = (name: string) =>
+  name
+    .replace(/_/g, ' ')
+    .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
+    .trim()
+    .replace(/(^|[\s(/-])(\p{Ll})/gu, (_all, before, letter) => before + letter.toUpperCase());
+
+/** The titles with this column's added; its own name instead when another column already has the title. */
+function withTitle(titles: string[], name: string): string[] {
+  const title = asTitle(name);
+  return [...titles, title && !titles.includes(title) ? title : name];
 }
 
 /** Why there is nothing to pick from, in words for the person; null when there is. */

@@ -84,12 +84,31 @@ describe('the chosen libraries', () => {
     expect(state.tick).toHaveBeenCalledWith(
       'a',
       [expect.objectContaining({ rowKey: 'key-2' })],
-      100,
-      null
+      100
     );
     fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
     expect(state.flush).toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('ask before taking others drops a prompt someone reworded', async () => {
+    const edited = pick(5, 'a', { edited: true });
+    const state = selection({ libraryIds: ['a'], picks: [pick(1), edited] });
+    show(state);
+    fireEvent.click(item('Farming').getByRole('button', { name: 'Choose prompts' }));
+    await screen.findByRole('checkbox', { name: 'Pick prompt: Prompt 1' });
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '3' } });
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/changes to a prompt will be lost/));
+    expect(state.take).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    const [id, , taken, limit, method] = vi.mocked(state.take).mock.calls[0];
+    expect([id, taken.length, limit, method]).toEqual(['a', 3, 100, 'FIRST']);
   });
 
   it('stay open to choose from when the last prompt is removed there', async () => {

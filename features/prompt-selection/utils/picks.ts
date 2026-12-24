@@ -1,5 +1,5 @@
 /**
- * The rules for selecting prompts: ticking and unticking a library's, a person's own, rewording one,
+ * The rules for selecting prompts: ticking and unticking a library's, taking so many, a person's own, rewording one,
  * what the page says was picked, and what would stop a run.
  *
  * Every function returns new values and changes nothing it was given; ticking or unticking nothing
@@ -52,6 +52,38 @@ export function tickPrompts(
     }));
   if (added.length === 0) return picks;
   return [...(method ? picks : forgetMethod(picks, datasetId)), ...added];
+}
+
+/**
+ * The picks with exactly the `taken` ones among the prompts `shown`: those already picked stay as they
+ * are, the others shown go. What was picked of the library and isn't shown stays too.
+ */
+export function takePrompts(
+  picks: PickedPrompt[],
+  datasetId: string,
+  shown: LibraryRow[],
+  taken: LibraryRow[],
+  limit: number,
+  method: PickMethod | null
+): PickedPrompt[] {
+  const going = picksLost(picks, datasetId, shown, taken).map((pick) => pick.rowKey);
+  const next = tickPrompts(untickPrompts(picks, datasetId, going), datasetId, taken, limit, method);
+  const isMarked = next.every((pick) => pick.datasetId !== datasetId || pick.method === method);
+  return isMarked
+    ? next
+    : next.map((pick) => (pick.datasetId === datasetId ? { ...pick, method } : pick));
+}
+
+/** The library's picks that go when only `taken` stay picked among the prompts `shown`. */
+export function picksLost(
+  picks: PickedPrompt[],
+  datasetId: string,
+  shown: LibraryRow[],
+  taken: LibraryRow[]
+): PickedPrompt[] {
+  const going = new Set(shown.map((row) => row.rowKey));
+  taken.forEach((row) => going.delete(row.rowKey));
+  return picks.filter((pick) => pick.datasetId === datasetId && going.has(pick.rowKey));
 }
 
 export function untickPrompts(
