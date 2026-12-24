@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { IconArrowLeft, IconTrash } from '@tabler/icons-react';
 import { Button, Icon, Label, Select, Spinner, Tag, Text, TextField } from 'opub-ui';
 import { getEvaluatorLabel } from '@/features/dashboard/utils/evaluation';
+import { usePromptSelection } from '@/features/prompt-selection/hooks/use-prompt-selection';
 import { useAppSession } from '@/hooks/use-app-session';
 import { useGraphQL } from '@/lib/graphql-client';
 import { getEvaluationStatusColor } from '@/utils/status-colors';
@@ -27,6 +28,8 @@ import ModelSelectionModal from './ModelSelectionModal';
 import styles from './styles.module.scss';
 import TestCases from './TestCases';
 import type { Module, SelectOption } from './types';
+
+const DRAFT_NOT_OPENED = "This evaluation couldn't be opened in full. Please reload the page.";
 
 // GraphQL queries for dynamic modules and metrics
 const METRICS_BY_MODEL_TYPE_QUERY = `
@@ -123,7 +126,6 @@ const GET_AUDIT_QUERY = `
       modelName
       modules
       metrics
-      testDatasetIds
       configuration
       createdAt
       completedAt
@@ -501,8 +503,8 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
     metrics?: string;
   }>({});
 
-  // Test Cases state
-  const [selectedPromptLibraries, setSelectedPromptLibraries] = useState<any[]>([]);
+  // Test Cases state. The chosen libraries and picked prompts are loaded and saved by their own hook
+  const promptSelection = usePromptSelection({ auditId: currentAuditId, orgId });
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
   const [pastedTestCases, setPastedTestCases] = useState('');
   const [testInputMode, setTestInputMode] = useState<'paste' | 'upload'>('paste');
@@ -528,10 +530,10 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
   // Tracks which auditId we've already fetched details for, preventing re-fetches
   // when effect deps like `request` change after a token refresh.
   const fetchedAuditIdRef = useRef<string | null>(null);
+  // Whether this page holds everything the draft has stored. Until it does, or if it never does
+  // (its checks can fail to load on their own), saving the page would wipe what is stored
+  const isDraftOpenRef = useRef(!urlAuditId);
   const persistOverviewTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const getPromptDatasetStorageKey = (auditId: string) =>
-    `evaluation-draft-datasets:${orgId}:${auditId}`;
 
   const getDraftSnapshot = () => {
     const selectedModuleNames = Object.entries(selectedModules)
@@ -561,10 +563,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
       auditScope: auditScope.trim(),
       selectedModules: selectedModuleNames,
       selectedMetrics: selectedMetricsMap,
-      selectedPromptLibraries: selectedPromptLibraries
-        .map((item: any) => item?.id)
-        .filter(Boolean)
-        .sort(),
       testInputMode,
       pastedTestCases: pastedTestCases.trim(),
       uploadedFiles: uploadedFiles.map((file) => file.name).sort(),
@@ -581,7 +579,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
       organisationName.trim() ||
       pastedTestCases.trim() ||
       uploadedFiles.length ||
-      selectedPromptLibraries.length ||
+      promptSelection.libraryIds.length ||
       Object.values(selectedModules).some(Boolean)
     );
 
@@ -609,7 +607,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
             modelSnapshot: any;
             modules: string[];
             metrics: string[];
-            testDatasetIds: string[];
             configuration: any;
             createdAt?: string | null;
             completedAt?: string | null;
@@ -617,7 +614,9 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
         }>(GET_AUDIT_QUERY, { auditId: urlAuditId }, { organization: orgId });
 
         const audit = result?.audit;
+        if (!audit) setAuditError(DRAFT_NOT_OPENED);
         if (audit) {
+          isDraftOpenRef.current = true;
           setEvaluationStatus(audit.status || EVALUATION_STATUS.DRAFT);
           setEvaluationCreatedAt(
             audit.createdAt
@@ -790,6 +789,8 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
                   lastModelTypeRef.current = snapshotModelType;
                 } catch (metricsError) {
                   console.warn('Failed to fetch modules/metrics for draft:', metricsError);
+                  isDraftOpenRef.current = false;
+                  setAuditError(DRAFT_NOT_OPENED);
                   // Fallback to basic module construction if fetch fails
                   if (audit.modules && audit.modules.length > 0) {
                     const draftModules: Module[] = audit.modules.map((moduleName: string) => ({
@@ -858,37 +859,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
           if (typeof config.pastedTestCases === 'string') {
             setPastedTestCases(config.pastedTestCases);
           }
-          let restoredDatasetIds: Array<string | number> = Array.isArray(audit.testDatasetIds)
-            ? audit.testDatasetIds
-            : Array.isArray(config.selectedPromptDatasetIds)
-              ? config.selectedPromptDatasetIds
-              : [];
-          if (!restoredDatasetIds.length && typeof window !== 'undefined') {
-            const cached = window.localStorage.getItem(getPromptDatasetStorageKey(audit.id));
-            if (cached) {
-              try {
-                const parsed = JSON.parse(cached);
-                if (Array.isArray(parsed)) {
-                  restoredDatasetIds = parsed;
-                }
-              } catch {
-                // Ignore invalid cache and continue.
-              }
-            }
-          }
-          if (restoredDatasetIds.length) {
-            setSelectedPromptLibraries(
-              restoredDatasetIds
-                .map((item: any) => {
-                  if (item && typeof item === 'object') {
-                    const possibleId = item.id ?? item.value;
-                    return possibleId ? { id: String(possibleId) } : null;
-                  }
-                  return { id: String(item) };
-                })
-                .filter(Boolean) as any[]
-            );
-          }
 
           // Note: Modules and metrics are now loaded in the model fetch section above
           // using MetricsByModelType query to show all available modules
@@ -896,6 +866,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
         }
       } catch (error) {
         console.error('Error fetching audit details:', error);
+        setAuditError(DRAFT_NOT_OPENED);
       } finally {
         setIsLoadingAuditDetails(false);
       }
@@ -983,6 +954,10 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
   ): Promise<boolean> => {
     const auditId = auditIdOverride || currentAuditId;
     if (!auditId) return false;
+    if (!isDraftOpenRef.current) {
+      setAuditError(DRAFT_NOT_OPENED);
+      return false;
+    }
 
     const { modules: modulesList, metrics: metricsList } = buildModulesAndMetrics();
 
@@ -1002,7 +977,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
             auditScope: auditScope.trim() || null,
             modules: modulesList,
             metrics: metricsList,
-            testDatasetIds: selectedPromptLibraries.map((item: any) => item.id),
             auditorName,
             organisationName,
             auditObjective,
@@ -1017,10 +991,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
                 : EVALUATION_MODE.PLAYGROUND,
               testInputMode,
               pastedTestCases,
-              selectedPromptDatasetIds: selectedPromptLibraries
-                .map((item: any) => item?.id)
-                .filter(Boolean)
-                .map((id: string | number) => String(id)),
               ...(recommendation?.trim() ? { recommendation: recommendation.trim() } : {}),
             },
           },
@@ -1036,17 +1006,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
       lastSavedDraftSnapshotRef.current = getDraftSnapshot();
       hasUnsavedDraftChangesRef.current = false;
       hasInitializedSavedSnapshotRef.current = true;
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem(
-          getPromptDatasetStorageKey(auditId),
-          JSON.stringify(
-            selectedPromptLibraries
-              .map((item: any) => item?.id)
-              .filter(Boolean)
-              .map((id: string | number) => String(id))
-          )
-        );
-      }
       return true;
     } catch (error: any) {
       setAuditError(error.message || 'Error updating evaluation.');
@@ -1583,7 +1542,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
       return true;
     }
 
-    const hasPromptLibraries = selectedPromptLibraries.length > 0;
+    const hasPromptLibraries = promptSelection.libraryIds.length > 0;
     const hasCustomTestCases = pastedTestCases.trim().length > 0;
     return testSourceMode === 'library' ? hasPromptLibraries : hasCustomTestCases;
   };
@@ -1662,7 +1621,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
     auditScope,
     selectedModules,
     selectedMetrics,
-    selectedPromptLibraries,
     testInputMode,
     pastedTestCases,
     uploadedFiles,
@@ -1694,7 +1652,6 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
     auditScope,
     selectedModules,
     selectedMetrics,
-    selectedPromptLibraries,
     testInputMode,
     pastedTestCases,
     uploadedFiles,
@@ -1729,7 +1686,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
     organisationName,
     selectedModules,
     selectedMetrics,
-    selectedPromptLibraries,
+    promptSelection.libraryIds,
     testInputMode,
     uploadedFiles,
     pastedTestCases,
@@ -1781,8 +1738,14 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
       }
 
       if (auditId) {
-        const updated = await updateAuditConfig(auditId);
+        const updated = !isDraftOpenRef.current || (await updateAuditConfig(auditId));
         if (!updated) {
+          return false;
+        }
+        // The libraries and picked prompts have their own save
+        const saved = await promptSelection.flush(auditId);
+        if (!saved) {
+          setAuditError("The chosen libraries and prompts couldn't be saved. Please try again.");
           return false;
         }
       }
@@ -1801,6 +1764,12 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
 
     isNavigatingAwayRef.current = true;
     router.push(evaluationsListPath);
+  };
+
+  const getCustomTestInputs = (): string | null => {
+    if (testInputMode === 'paste') return pastedTestCases.trim() || null;
+    if (uploadedFiles.length === 0) return null;
+    return JSON.stringify(uploadedFiles.map((file) => ({ filename: file.name })));
   };
 
   const handleRunAudit = async (): Promise<boolean> => {
@@ -1835,32 +1804,35 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
       return false;
     }
 
-    const updated = await updateAuditConfig(auditId);
-    if (!updated) {
-      return false;
-    }
-
-    // Prepare custom test inputs
-    let customTestInputs: string | null = null;
-
-    if (testInputMode === 'paste' && pastedTestCases.trim()) {
-      customTestInputs = pastedTestCases.trim();
-    } else if (testInputMode === 'upload' && uploadedFiles.length > 0) {
-      const fileData = uploadedFiles.map((file) => ({
-        filename: file.name,
-      }));
-      customTestInputs = JSON.stringify(fileData);
-    }
-
     setAuditOverview(null);
     setAuditError(null);
     setIsRequestingAudit(true);
 
     try {
+      const updated = await updateAuditConfig(auditId);
+      if (!updated) {
+        return false;
+      }
+
+      // Only the source shown on the page runs: pasted prompts, or the libraries as shown, saved first
+      const onlyCustomPrompts = testSourceMode === 'custom';
+      if (isBulkEvaluationMode(modeOfEvaluation) && !onlyCustomPrompts) {
+        const problem = await promptSelection.saveNow(auditId);
+        if (problem) {
+          setAuditError(problem);
+          return false;
+        }
+      }
+      const customTestInputs = onlyCustomPrompts ? getCustomTestInputs() : null;
+
       // Use the new runAudit mutation
       const result = await request<{
         runAudit: { success: boolean; message: string; audit: any };
-      }>(RUN_AUDIT_MUTATION, { input: { auditId, customTestInputs } }, { organization: orgId });
+      }>(
+        RUN_AUDIT_MUTATION,
+        { input: { auditId, customTestInputs, onlyCustomPrompts } },
+        { organization: orgId }
+      );
 
       const payload = result?.runAudit;
       if (!payload) {
@@ -2236,8 +2208,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
               ) : modeOfEvaluation ? (
                 <TestCases
                   orgId={orgId}
-                  selectedPromptLibraries={selectedPromptLibraries}
-                  setSelectedPromptLibraries={setSelectedPromptLibraries}
+                  promptSelection={promptSelection}
                   uploadedFiles={uploadedFiles}
                   setUploadedFiles={setUploadedFiles}
                   domain={auditScope || null}

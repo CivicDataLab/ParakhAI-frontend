@@ -1,0 +1,196 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useGraphQL } from '@/lib/graphql-client';
+import { GET_PROMPT_CHOICE, SAVE_PROMPT_CHOICE } from '../api/prompt-selection-queries';
+import type { LibraryRow, PromptChoice, SaveState } from '../types/prompt-selection';
+import { saveOneAtATime } from '../utils/one-save-at-a-time';
+import { dropLibraryPicks, editPick, picksInUse, tickPrompts, untickPrompts } from '../utils/picks';
+
+const SAVE_PAUSE_MS = 3000;
+const NOTHING_CHOSEN: PromptChoice = { libraryIds: [], picks: [] };
+const LOAD_FAILED = "The libraries and prompts saved for this evaluation couldn't be loaded.";
+const SAVE_FAILED = "Your prompts couldn't be saved. Please try again.";
+
+type Unsaved = { auditId: string; choice: PromptChoice };
+
+/**
+ * The libraries and picked prompts of one evaluation: loaded once, changed on the page, and saved
+ * together a moment after the last change. Nothing else in the app writes them.
+ *
+ * Until the saved choice has loaded, nothing can be changed or saved, so a failed load can never
+ * overwrite what is stored. A new evaluation has nothing to load, and is first saved once it exists.
+ */
+export function usePromptSelection({ auditId, orgId }: { auditId: string | null; orgId: string }) {
+  const { request, isAuthenticated } = useGraphQL();
+  const [isNew] = useState(auditId === null);
+  const [choice, setChoice] = useState(NOTHING_CHOSEN);
+  const [isReady, setIsReady] = useState(isNew);
+  const [saveState, setSaveState] = useState<SaveState>('saved');
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  // What the page shows this instant, for changes and saves made between two renders
+  const latest = useRef({
+    choice,
+    isReady,
+    auditId,
+    request,
+    hasNowhereToGo: false,
+    problem: null as string | null,
+  });
+  latest.current = { ...latest.current, isReady, auditId, request };
+
+  const [saver] = useState(() =>
+    saveOneAtATime<Unsaved>(
+      async (unsaved) => {
+        const problem = await sendChoice(latest.current.request, orgId, unsaved);
+        latest.current.problem = problem;
+        setSaveError(problem);
+        return problem === null;
+      },
+      SAVE_PAUSE_MS,
+      setSaveState
+    )
+  );
+
+  // Load what was saved, once; an empty answer is a failed load, not an empty choice
+  const load = useQuery({
+    queryKey: ['promptChoice', orgId, auditId],
+    queryFn: async () => {
+      const answer = await request<{
+        audit: { testDatasetIds: string[]; pickedPrompts: PromptChoice['picks'] } | null;
+      }>(GET_PROMPT_CHOICE, { auditId }, { organization: orgId });
+      if (!answer.audit) throw new Error('Evaluation did not load');
+      const libraryIds = answer.audit.testDatasetIds;
+      return { libraryIds, picks: picksInUse(answer.audit.pickedPrompts, libraryIds) };
+    },
+    enabled: isAuthenticated && !isNew,
+    staleTime: Infinity,
+    cacheTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+
+  useEffect(() => {
+    if (!load.data || latest.current.isReady) return;
+    latest.current.choice = load.data;
+    setChoice(load.data);
+    setIsReady(true);
+  }, [load.data]);
+
+  /** Show the changed choice now and save it after the pause. */
+  const change = useCallback(
+    (next: (now: PromptChoice) => PromptChoice) => {
+      const { isReady: canChange, auditId: id, choice: now } = latest.current;
+      if (!canChange) return;
+      const changed = next(now);
+      latest.current.choice = changed;
+      setChoice(changed);
+      if (id) saver.schedule({ auditId: id, choice: changed });
+      else {
+        latest.current.hasNowhereToGo = true;
+        setSaveState('unsaved');
+      }
+    },
+    [saver]
+  );
+
+  /** A choice made before the evaluation existed is saved once it does. */
+  const sendEarlierChoice = useCallback(
+    (createdId: string) => {
+      if (!latest.current.hasNowhereToGo) return;
+      latest.current.hasNowhereToGo = false;
+      saver.schedule({ auditId: createdId, choice: latest.current.choice });
+    },
+    [saver]
+  );
+  useEffect(() => {
+    if (auditId) sendEarlierChoice(auditId);
+  }, [auditId, sendEarlierChoice]);
+
+  // Leaving the page sends what is waiting; closing the tab asks first, since a send may not finish
+  useEffect(() => {
+    const askBeforeClosing = (event: BeforeUnloadEvent) => {
+      if (!saver.hasUnsaved()) return;
+      void saver.flush();
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', askBeforeClosing);
+    return () => {
+      window.removeEventListener('beforeunload', askBeforeClosing);
+      void saver.flush();
+    };
+  }, [saver]);
+
+  const actions = useMemo(
+    () => ({
+      addLibrary: (id: string) =>
+        change(({ libraryIds, picks }) => ({
+          libraryIds: libraryIds.includes(id) ? libraryIds : [...libraryIds, id],
+          picks,
+        })),
+      removeLibrary: (id: string) =>
+        change(({ libraryIds, picks }) => ({
+          libraryIds: libraryIds.filter((chosen) => chosen !== id),
+          picks: dropLibraryPicks(picks, id),
+        })),
+      tick: (id: string, rows: LibraryRow[], limit: number) =>
+        change((now) => ({ ...now, picks: tickPrompts(now.picks, id, rows, limit) })),
+      untick: (id: string, rowKeys: string[]) =>
+        change((now) => ({ ...now, picks: untickPrompts(now.picks, id, rowKeys) })),
+      edit: (id: string, rowKey: string, words: Parameters<typeof editPick>[3]) =>
+        change((now) => ({ ...now, picks: editPick(now.picks, id, rowKey, words) })),
+      clearPicks: (id: string) =>
+        change((now) => ({ ...now, picks: dropLibraryPicks(now.picks, id) })),
+      /** Save what isn't saved yet, without waiting; answers whether everything is saved. */
+      flush: (id: string | null = latest.current.auditId) => {
+        if (id) sendEarlierChoice(id);
+        return saver.flush();
+      },
+      /**
+       * Save what the page shows, changed or not: a run must use exactly that. Answers what went
+       * wrong in words for the person, or null when it is saved.
+       */
+      saveNow: async (id: string): Promise<string | null> => {
+        if (!latest.current.isReady) return LOAD_FAILED;
+        latest.current.hasNowhereToGo = false;
+        saver.schedule({ auditId: id, choice: latest.current.choice });
+        return (await saver.flush()) ? null : (latest.current.problem ?? SAVE_FAILED);
+      },
+    }),
+    [change, saver, sendEarlierChoice]
+  );
+
+  const loadState = isReady ? 'ready' : load.isError && !load.isFetching ? 'failed' : 'loading';
+  return {
+    ...choice,
+    ...actions,
+    loadState: loadState as 'ready' | 'failed' | 'loading',
+    retryLoad: () => void load.refetch(),
+    saveState,
+    saveError,
+  };
+}
+
+export type PromptSelection = ReturnType<typeof usePromptSelection>;
+
+/** Send one save; answers what went wrong in words for the person, or null when it is saved. */
+async function sendChoice(
+  request: ReturnType<typeof useGraphQL>['request'],
+  orgId: string,
+  { auditId, choice }: Unsaved
+): Promise<string | null> {
+  try {
+    const answer = await request<{ updateAudit: { success: boolean; message: string } }>(
+      SAVE_PROMPT_CHOICE,
+      { input: { auditId, testDatasetIds: choice.libraryIds, pickedPrompts: choice.picks } },
+      { organization: orgId }
+    );
+    return answer.updateAudit.success ? null : answer.updateAudit.message || SAVE_FAILED;
+  } catch {
+    // The client has already logged it
+    return SAVE_FAILED;
+  }
+}

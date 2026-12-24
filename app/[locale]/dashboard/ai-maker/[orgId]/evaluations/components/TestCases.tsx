@@ -4,6 +4,30 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { IconAlertCircleFilled, IconPencil, IconTrash } from '@tabler/icons-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Button, DataTable, Icon, Spinner, Text, Tooltip } from 'opub-ui';
+import { LIBRARY_FIELDS } from '@/features/prompt-selection/api/prompt-selection-queries';
+import { useChosenLibraries } from '@/features/prompt-selection/api/use-chosen-libraries';
+import {
+  ChosenLibraries,
+  mayDropPicks,
+} from '@/features/prompt-selection/components/ChosenLibraries';
+import { LibraryBox, LibraryTicksContext } from '@/features/prompt-selection/components/LibraryBox';
+import type { PromptSelection } from '@/features/prompt-selection/hooks/use-prompt-selection';
+import {
+  canAllRun,
+  promptCount,
+  toLibrary,
+  type Library,
+  type RawLibrary,
+} from '@/features/prompt-selection/utils/library-files';
+import {
+  columnsChecksNeed,
+  describeRun,
+  selectionProblem,
+} from '@/features/prompt-selection/utils/picks';
+import {
+  readTypedPrompts,
+  writeTypedPrompts,
+} from '@/features/prompt-selection/utils/typed-prompts';
 import { Icons } from '@/components/icons';
 import { useGraphQL } from '@/lib/graphql-client';
 import { stripMarkdown, toTitleCase } from '@/utils';
@@ -19,37 +43,12 @@ const createPromptRow = (data: Omit<CustomPromptRow, 'id' | 'selected'>): Custom
   selected: true,
 });
 
-const parsePastedTestCases = (value: string): CustomPromptRow[] => {
-  if (!value.trim()) return [];
-
-  return value
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line, index) => {
-      const [input = '', expectedOutput = '', category = '', riskType = ''] = line
-        .split(',')
-        .map((part) => part.trim());
-
-      return {
-        id: `prompt-row-restored-${index}`,
-        input,
-        expectedOutput,
-        category,
-        riskType,
-        selected: true,
-      };
-    });
-};
-
-const serializeCustomPromptRows = (rows: CustomPromptRow[]) =>
-  rows
-    .filter(
-      (row) =>
-        row.input.trim() || row.expectedOutput.trim() || row.category.trim() || row.riskType.trim()
-    )
-    .map((row) => [row.input, row.expectedOutput, row.category, row.riskType].join(', '))
-    .join('\n');
+const parsePastedTestCases = (value: string): CustomPromptRow[] =>
+  readTypedPrompts(value).map((prompt, index) => ({
+    id: `prompt-row-restored-${index}`,
+    ...prompt,
+    selected: true,
+  }));
 
 type MissingColumnsByMetric = {
   metricLabel: string;
@@ -100,27 +99,11 @@ const collectMissingColumnsByMetric = (
   return result;
 };
 
-type PromptDataset = {
-  id: string;
-  title: string;
-  description?: string;
-  taskType?: string;
-  domain?: string;
-  resourceCount: number;
-  schemaFieldNames: string[];
-  testCaseCount: number;
-};
-
-const getDatasetSchemaFieldNames = (
-  resources?: Array<{ schema?: Array<{ fieldName: string }> }>
-): string[] =>
-  Array.from(new Set((resources ?? []).flatMap((r) => (r.schema ?? []).map((f) => f.fieldName))));
-
 interface TestCasesProps {
   /** Organization whose DataSpace prompt datasets to load (route org or assignment org). */
   orgId: string;
-  selectedPromptLibraries: any[];
-  setSelectedPromptLibraries: (selected: any[]) => void;
+  /** The chosen libraries and the prompts picked from them, shared with the page that runs them. */
+  promptSelection: PromptSelection;
   uploadedFiles: File[];
   setUploadedFiles: (files: File[]) => void;
   domain?: string | null;
@@ -136,81 +119,23 @@ interface TestCasesProps {
   isRequestingAudit: boolean;
 }
 
-const PROMPT_DATASET_FIELDS = `
-  id
-  title
-  description
-  promptMetadata {
-    taskType
-    domain
-    targetLanguages
-  }
-  resources {
-    id
-    name
-    noOfEntries
-    schema {
-      fieldName
-      format
-    }
-  }
-`;
-
 // One page of prompt datasets (server-side pagination) with the total count
 const PROMPT_DATASETS_PAGE_QUERY = `
   query GetPromptDatasetsPage($limit: Int, $offset: Int, $domain: String, $search: String) {
     promptDatasetsPage(limit: $limit, offset: $offset, domain: $domain, search: $search) {
       totalCount
       items {
-        ${PROMPT_DATASET_FIELDS}
+        ${LIBRARY_FIELDS}
       }
-    }
-  }
-`;
-
-// Used to restore a saved selection that may not be on the current page
-const PROMPT_DATASET_BY_ID_QUERY = `
-  query GetPromptDataset($datasetId: ID!) {
-    promptDataset(datasetId: $datasetId) {
-      ${PROMPT_DATASET_FIELDS}
     }
   }
 `;
 
 const PROMPT_LIBRARY_PAGE_SIZE = 10;
 
-type RawPromptDataset = {
-  id: string;
-  title: string;
-  description?: string;
-  promptMetadata?: {
-    taskType?: string;
-    domain?: string;
-    targetLanguages?: string[];
-  };
-  resources: Array<{
-    id: string;
-    name: string;
-    noOfEntries?: number;
-    schema?: Array<{ fieldName: string; format: string }>;
-  }>;
-};
-
-const toPromptDataset = (ds: RawPromptDataset): PromptDataset => ({
-  id: ds.id,
-  title: ds.title,
-  description: ds.description,
-  taskType: ds.promptMetadata?.taskType,
-  domain: ds.promptMetadata?.domain,
-  resourceCount: ds.resources?.length || 0,
-  schemaFieldNames: getDatasetSchemaFieldNames(ds.resources),
-  testCaseCount: ds.resources?.[0]?.noOfEntries || 0,
-});
-
 const TestCases: React.FC<TestCasesProps> = ({
   orgId,
-  selectedPromptLibraries,
-  setSelectedPromptLibraries,
+  promptSelection,
   uploadedFiles,
   setUploadedFiles,
   domain,
@@ -226,7 +151,7 @@ const TestCases: React.FC<TestCasesProps> = ({
   isRequestingAudit,
 }) => {
   const { request, isAuthenticated } = useGraphQL();
-  const [promptDatasets, setPromptDatasets] = useState<PromptDataset[]>([]);
+  const [promptDatasets, setPromptDatasets] = useState<Library[]>([]);
   const [totalPromptDatasets, setTotalPromptDatasets] = useState(0);
   const [datasetsPagination, setDatasetsPagination] = useState({
     limit: PROMPT_LIBRARY_PAGE_SIZE,
@@ -236,7 +161,6 @@ const TestCases: React.FC<TestCasesProps> = ({
   const [debouncedLibrarySearch, setDebouncedLibrarySearch] = useState('');
   const [isLoadingDatasets, setIsLoadingDatasets] = useState(false);
   const [datasetsError, setDatasetsError] = useState<string | null>(null);
-  const [tableRenderKey, setTableRenderKey] = useState(0);
   const [customPromptRows, setCustomPromptRows] = useState<CustomPromptRow[]>(() =>
     parsePastedTestCases(pastedTestCases)
   );
@@ -272,7 +196,7 @@ const TestCases: React.FC<TestCasesProps> = ({
   const updateCustomPromptRows = useCallback(
     (nextRows: CustomPromptRow[]) => {
       setCustomPromptRows(nextRows);
-      setPastedTestCases(serializeCustomPromptRows(nextRows));
+      setPastedTestCases(writeTypedPrompts(nextRows));
     },
     [setPastedTestCases]
   );
@@ -339,14 +263,16 @@ const TestCases: React.FC<TestCasesProps> = ({
   }, [testSourceMode, pastedTestCases, customPromptRows.length]);
 
   // Validation: Check if at least one test case source is provided
-  const hasPromptLibraries = selectedPromptLibraries.length > 0;
+  const hasPromptLibraries = promptSelection.libraryIds.length > 0;
   const hasCustomTestCases = customPromptRows.some((row) => row.input.trim().length > 0);
   const hasTestCases = testSourceMode === 'library' ? hasPromptLibraries : hasCustomTestCases;
-  const validationError = !hasTestCases
-    ? testSourceMode === 'library'
-      ? 'Please select a prompt library to run the evaluation'
-      : 'Please add at least one custom prompt with an input to run the evaluation'
-    : undefined;
+  const isChoiceUnknown = testSourceMode === 'library' && promptSelection.loadState !== 'ready';
+  const validationError =
+    !hasTestCases && !isChoiceUnknown
+      ? testSourceMode === 'library'
+        ? 'Please select a prompt library to run the evaluation'
+        : 'Please add at least one custom prompt with an input to run the evaluation'
+      : undefined;
 
   // Debounce the library search so typing doesn't fire a request per keystroke
   useEffect(() => {
@@ -370,7 +296,7 @@ const TestCases: React.FC<TestCasesProps> = ({
         setDatasetsError(null);
 
         const data = await request<{
-          promptDatasetsPage: { totalCount: number; items: RawPromptDataset[] };
+          promptDatasetsPage: { totalCount: number; items: RawLibrary[] };
         }>(
           PROMPT_DATASETS_PAGE_QUERY,
           {
@@ -384,7 +310,7 @@ const TestCases: React.FC<TestCasesProps> = ({
         if (cancelled) return;
 
         const page = data?.promptDatasetsPage;
-        setPromptDatasets((page?.items || []).map(toPromptDataset));
+        setPromptDatasets((page?.items || []).map(toLibrary));
         setTotalPromptDatasets(page?.totalCount || 0);
       } catch (error: any) {
         if (cancelled) return;
@@ -410,80 +336,21 @@ const TestCases: React.FC<TestCasesProps> = ({
     debouncedLibrarySearch,
   ]);
 
-  // Restore a saved selection (drafts store only the ID). With server-side
-  // pagination the library may not be on the current page, so fetch it by ID.
-  useEffect(() => {
-    if (!isAuthenticated || !orgId) return;
-    const saved = selectedPromptLibraries[0];
-    if (!saved?.id) return;
-    const hasDetails =
-      typeof saved.title === 'string' &&
-      saved.title.length > 0 &&
-      Array.isArray(saved.schemaFieldNames);
-    if (hasDetails) return;
-
-    let cancelled = false;
-    const restoreSelection = async () => {
-      const onPage = promptDatasets.find((dataset) => String(dataset.id) === String(saved.id));
-      if (onPage) {
-        setSelectedPromptLibraries([onPage] as any[]);
-        setTableRenderKey((prev) => prev + 1);
-        return;
-      }
-      try {
-        const data = await request<{ promptDataset: RawPromptDataset | null }>(
-          PROMPT_DATASET_BY_ID_QUERY,
-          { datasetId: String(saved.id) },
-          { organization: orgId }
-        );
-        if (cancelled || !data?.promptDataset) return;
-        setSelectedPromptLibraries([toPromptDataset(data.promptDataset)] as any[]);
-        setTableRenderKey((prev) => prev + 1);
-      } catch (error) {
-        console.error('Error restoring selected prompt library:', error);
-      }
-    };
-
-    restoreSelection();
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    isAuthenticated,
-    orgId,
-    request,
-    promptDatasets,
-    selectedPromptLibraries,
-    setSelectedPromptLibraries,
-  ]);
-
-  // Enforce single prompt library selection for drafts saved with multiple IDs.
-  useEffect(() => {
-    if (selectedPromptLibraries.length <= 1) return;
-    setSelectedPromptLibraries([selectedPromptLibraries[0]]);
-  }, [selectedPromptLibraries, setSelectedPromptLibraries]);
-
-  const selectedLibraryId =
-    selectedPromptLibraries[0]?.id != null ? String(selectedPromptLibraries[0].id) : null;
-
-  // The selected library may be on another page, so prefer the selection itself
-  const selectedDataset = useMemo<PromptDataset | null>(() => {
-    if (!selectedLibraryId) return null;
-    const onPage = promptDatasets.find((ds) => String(ds.id) === selectedLibraryId);
-    if (onPage) return onPage;
-    const saved = selectedPromptLibraries[0];
-    return saved && Array.isArray(saved.schemaFieldNames) ? (saved as PromptDataset) : null;
-  }, [selectedLibraryId, promptDatasets, selectedPromptLibraries]);
-
-  const selectedLibraryEntryCount = selectedDataset?.testCaseCount ?? 0;
-
-  const missingColumnsByMetric = useMemo(() => {
-    if (!selectedDataset) return [];
-
-    return collectMissingColumnsByMetric(selectedModules, selectedMetrics, (mandatoryInputs) =>
-      mandatoryInputs.filter((col) => !selectedDataset.schemaFieldNames.includes(col))
-    );
-  }, [selectedModules, selectedMetrics, selectedDataset]);
+  // What is known about each chosen library, and whether the choice can run as it stands
+  const { libraryIds, picks, loadState, addLibrary, removeLibrary } = promptSelection;
+  const { libraries: chosenLibraries, remember } = useChosenLibraries(orgId, libraryIds);
+  const neededColumns = useMemo(
+    () => columnsChecksNeed(selectedModules, selectedMetrics),
+    [selectedModules, selectedMetrics]
+  );
+  const libraryProblem = selectionProblem({
+    picks,
+    libraryIds,
+    limit: maxInputPrompts,
+    needs: neededColumns,
+  });
+  const canRunLibraries =
+    loadState === 'ready' && !libraryProblem && canAllRun(chosenLibraries, picks, neededColumns);
 
   const missingCustomColumnsByMetric = useMemo(() => {
     const rowsWithInput = customPromptRows.filter((row) => row.input.trim());
@@ -495,52 +362,42 @@ const TestCases: React.FC<TestCasesProps> = ({
     );
   }, [customPromptRows, selectedModules, selectedMetrics]);
 
-  const hasSchemaConflict =
-    (testSourceMode === 'library' && missingColumnsByMetric.length > 0) ||
-    (testSourceMode === 'custom' && missingCustomColumnsByMetric.length > 0);
-  const isRunEvaluationDisabled = isRequestingAudit || !hasTestCases || hasSchemaConflict;
+  const isRunEvaluationDisabled =
+    isRequestingAudit ||
+    !hasTestCases ||
+    (testSourceMode === 'library' ? !canRunLibraries : missingCustomColumnsByMetric.length > 0);
   const runEvaluationButtonClassName = isRunEvaluationDisabled
     ? '!rounded-[8px] !cursor-not-allowed !border-none !bg-[#8c949d] !text-white hover:!bg-[#8c949d] hover:!text-white px-8 py-3 text-base font-bold'
     : '!rounded-[8px] !border-none !bg-primaryPurple2 px-8 py-3 text-base font-bold !text-white hover:!bg-[#6849EE] hover:!text-white';
 
   const handlePromptLibrarySelect = useCallback(
-    (dataset: PromptDataset) => {
-      const datasetId = String(dataset.id);
-      if (selectedLibraryId === datasetId) {
-        setSelectedPromptLibraries([]);
+    (library: Library) => {
+      if (!libraryIds.includes(library.id)) {
+        remember(library);
+        addLibrary(library.id);
         return;
       }
-      setSelectedPromptLibraries([dataset]);
+      const picked = picks.filter((pick) => pick.datasetId === library.id).length;
+      if (mayDropPicks(picked, library.title)) removeLibrary(library.id);
     },
-    [selectedLibraryId, setSelectedPromptLibraries]
+    [libraryIds, picks, remember, addLibrary, removeLibrary]
+  );
+  const libraryTicks = useMemo(
+    () => ({
+      chosenIds: libraryIds,
+      isLocked: loadState !== 'ready',
+      onToggle: handlePromptLibrarySelect,
+    }),
+    [libraryIds, loadState, handlePromptLibrarySelect]
   );
 
-  const promptDatasetColumns: ColumnDef<PromptDataset>[] = useMemo(
+  const promptDatasetColumns: ColumnDef<Library>[] = useMemo(
     () => [
       {
         id: 'select',
         header: '',
         enableSorting: false,
-        cell: ({ row }) => {
-          const dataset = row.original;
-          const datasetId = String(dataset.id);
-          const isSelected = selectedLibraryId === datasetId;
-
-          return (
-            <input
-              type="radio"
-              name="promptLibrary"
-              checked={isSelected}
-              aria-label={`Select ${dataset.title}`}
-              onChange={() => {}}
-              onClick={(event) => {
-                event.stopPropagation();
-                handlePromptLibrarySelect(dataset);
-              }}
-              className="text-primary-purple focus:ring-primary-purple h-4 w-4 cursor-pointer focus:ring-2"
-            />
-          );
-        },
+        cell: ({ row }) => <LibraryBox library={row.original} />,
       },
       {
         accessorKey: 'title',
@@ -582,7 +439,8 @@ const TestCases: React.FC<TestCasesProps> = ({
       {
         accessorKey: 'testCaseCount',
         header: 'No. of Test Cases',
-        cell: ({ getValue }) => getValue<number>() || 0,
+        // DataSpace reports 0 for a file it hasn't counted
+        cell: ({ getValue }) => getValue<number>() || '--',
       },
       {
         accessorKey: 'description',
@@ -600,7 +458,7 @@ const TestCases: React.FC<TestCasesProps> = ({
         },
       },
     ],
-    [handlePromptLibrarySelect, selectedLibraryId]
+    []
   );
 
   const customPromptColumns: ColumnDef<CustomPromptRow>[] = useMemo(
@@ -660,16 +518,18 @@ const TestCases: React.FC<TestCasesProps> = ({
     [handleDeletePromptRow, handleOpenEditPromptRow]
   );
 
+  const limitNote = "This limit adjusts based on how many sub-modules you've chosen.";
   const runsLine: string | null = (() => {
-    if (!selectedLibraryId) {
-      return selectedSubModuleCount === 0
-        ? "This limit adjusts based on how many sub-modules you've chosen."
-        : null;
+    // While the choice can't run, the reason is shown instead
+    if (testSourceMode === 'library' && libraryIds.length > 0) {
+      if (libraryProblem) return limitNote;
+      const sizes = chosenLibraries.map(({ id, library }) => ({
+        id,
+        promptCount: library && promptCount(library),
+      }));
+      return `${describeRun(sizes, picks, maxInputPrompts)} ${limitNote}`;
     }
-    if (selectedLibraryEntryCount <= maxInputPrompts) {
-      return "ParakhAI will run all input prompts from the selected library. This limit adjusts based on how many sub-modules you've chosen.";
-    }
-    return `ParakhAI will run the first ${maxInputPrompts} input prompts from the selected library. This limit adjusts based on how many sub-modules you've chosen.`;
+    return selectedSubModuleCount === 0 ? limitNote : null;
   })();
 
   const submoduleWarningBanner = (
@@ -715,7 +575,7 @@ const TestCases: React.FC<TestCasesProps> = ({
             />
             <div className="flex-1">
               <Text variant="bodyMd" fontWeight="semibold" className="text-gray-900">
-                Select a prompt library
+                Select prompt libraries
               </Text>
               <Text variant="bodySm" className="text-gray-600 block">
                 Select an existing prompt datasets curated for your evaluation scope (healthcare
@@ -803,17 +663,18 @@ const TestCases: React.FC<TestCasesProps> = ({
                 </div>
               ) : (
                 <div style={{ position: 'relative' }} aria-busy={isLoadingDatasets}>
-                  <DataTable
-                    key={tableRenderKey}
-                    rows={promptDatasets}
-                    columns={promptDatasetColumns}
-                    hideSelection
-                    withServer
-                    totalRows={totalPromptDatasets}
-                    paginationState={datasetsPagination}
-                    onPaginationChange={setDatasetsPagination}
-                    hideFooter={totalPromptDatasets <= PROMPT_LIBRARY_PAGE_SIZE}
-                  />
+                  <LibraryTicksContext.Provider value={libraryTicks}>
+                    <DataTable
+                      rows={promptDatasets}
+                      columns={promptDatasetColumns}
+                      hideSelection
+                      withServer
+                      totalRows={totalPromptDatasets}
+                      paginationState={datasetsPagination}
+                      onPaginationChange={setDatasetsPagination}
+                      hideFooter={totalPromptDatasets <= PROMPT_LIBRARY_PAGE_SIZE}
+                    />
+                  </LibraryTicksContext.Provider>
                   {/* Loader while fetching another page; the table stays mounted
                 so its pagination state is kept. Inline styles because the
                 Tailwind theme uses custom color/z-index tokens (no gray-*). */}
@@ -840,18 +701,17 @@ const TestCases: React.FC<TestCasesProps> = ({
                 </div>
               )}
             </div>
-            {missingColumnsByMetric.length > 0 && (
-              <div className="mt-4 space-y-1">
-                {missingColumnsByMetric.map(({ metricLabel, missingColumns }) => (
-                  <Text key={metricLabel} variant="bodySm" color="critical">
-                    Warning: <strong>{metricLabel}</strong> requires column(s){' '}
-                    <strong>{missingColumns.join(', ')}</strong> which are missing from the selected
-                    library.
-                  </Text>
-                ))}
-              </div>
-            )}
           </div>
+
+          <ChosenLibraries
+            orgId={orgId}
+            selection={promptSelection}
+            libraries={chosenLibraries}
+            limit={maxInputPrompts}
+            needs={neededColumns}
+            checkOptions={categoryOptions}
+            problem={libraryProblem}
+          />
 
           {submoduleWarningBanner}
         </>
