@@ -10,6 +10,7 @@ import {
   picksInUse,
   selectionProblem,
   tickPrompts,
+  tooManyTyped,
   untickPrompts,
 } from '@/features/prompt-selection/utils/picks';
 
@@ -154,6 +155,16 @@ describe('what stops a run', () => {
     expect(problem(picks(83), ['a', 'b'])).toContain('no room');
     expect(problem(picks(82), ['a', 'b', 'c'])).toContain('room for only 1 more');
     expect(problem([], ['a', 'b', 'c'], 2)).not.toBeNull();
+  });
+});
+
+describe('too many typed prompts', () => {
+  it('is said in the words the backend refuses with', () => {
+    expect(tooManyTyped(60, 50)).toBe(
+      "You've added 60 prompts, but at most 50 can run with the checks you've chosen. " +
+        'Remove 10 or remove a check.'
+    );
+    expect(tooManyTyped(50, 50)).toBeNull();
   });
 });
 

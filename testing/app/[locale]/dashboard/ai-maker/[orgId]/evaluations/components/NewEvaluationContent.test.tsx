@@ -12,7 +12,7 @@ const push = vi.fn();
 const request = vi.fn();
 const graphql = { request, isAuthenticated: true, isLoading: false };
 const router = { push };
-const searchParams = new URLSearchParams({ auditId: '7' });
+let searchParams = new URLSearchParams({ auditId: '7' });
 
 vi.mock('next/navigation', () => ({
   useRouter: () => router,
@@ -128,6 +128,7 @@ describe('an evaluation with chosen libraries', () => {
     choice = { testDatasetIds: ['a', 'b'], pickedPrompts: [pick(1)] };
     pasted = '';
     needed = [];
+    searchParams = new URLSearchParams({ auditId: '7' });
     answers = { ...ANSWERS };
     push.mockReset();
     window.localStorage.clear();
@@ -308,6 +309,93 @@ describe('an evaluation with chosen libraries', () => {
     fireEvent.click(screen.getByRole('button', { name: /Back to List/ }));
     await waitFor(() => expect(push).toHaveBeenCalled());
     expect(sent('UpdateAudit')).toEqual([]);
+  });
+
+  it('going back never saves over a draft that is still opening', async () => {
+    answers.MetricsByModelType = () => new Promise(() => {});
+    render(
+      <TooltipProvider>
+        <NewEvaluationContent orgId="org-1" />
+      </TooltipProvider>
+    );
+    await waitFor(() => expect(operations()).toContain('MetricsByModelType'));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: /Back to List/ }));
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(sent('UpdateAudit')).toEqual([]);
+  });
+
+  it('does not run a draft that opened without its checks', async () => {
+    answers.MetricsByModelType = () => {
+      throw new Error('down');
+    };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await open();
+    await line('Farming');
+    fireEvent.click(runButton());
+    await settle();
+    expect(sent('UpdateAudit')).toEqual([]);
+    expect(sent('RunAudit')).toEqual([]);
+  });
+
+  it('going back saves a draft that opened in full', async () => {
+    await open();
+    await line('Farming');
+    fireEvent.click(screen.getByRole('button', { name: /Back to List/ }));
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(sent('UpdateAudit')[0]).toMatchObject({
+      evaluationMode: 'BULK',
+      metrics: ['TOXICITY'],
+      auditObjective: 'Check it',
+    });
+  });
+
+  it('going back saves a playground draft, which has no checks to load', async () => {
+    answers.GetAudit = () => ({
+      audit: { ...DRAFT(), evaluationMode: 'PLAYGROUND', modules: [], metrics: [] },
+    });
+    render(
+      <TooltipProvider>
+        <NewEvaluationContent orgId="org-1" />
+      </TooltipProvider>
+    );
+    await waitFor(() => expect(operations()).toContain('GetPromptChoice'));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: /Back to List/ }));
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(sent('UpdateAudit')[0]).toMatchObject({
+      evaluationMode: 'PLAYGROUND',
+      auditObjective: 'Check it',
+    });
+  });
+
+  it('going back saves a new evaluation, once it has been created', async () => {
+    searchParams = new URLSearchParams({ modelId: 'model-1', versionId: '1', name: 'Mine' });
+    answers.GetAIModel = () => ({
+      aiModel: { id: 'model-1', name: 'M', displayName: 'M', modelType: 'TEXT_GENERATION' },
+    });
+    answers.CreateBlankAudit = () => ({
+      createBlankAudit: { success: true, message: 'ok', audit: { id: '9' } },
+    });
+    render(
+      <TooltipProvider>
+        <NewEvaluationContent orgId="org-1" />
+      </TooltipProvider>
+    );
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: /Back to List/ }));
+    await waitFor(() => expect(sent('UpdateAudit')).not.toHaveLength(0));
+    expect(sent('UpdateAudit')[0]).toMatchObject({ auditId: '9', name: 'Mine' });
+  });
+
+  it('blocks a run with more typed prompts than can run, with the numbers', async () => {
+    pasted = Array.from({ length: 251 }, (_, n) => `Typed ${n}`).join('\n');
+    await open();
+    fireEvent.click(screen.getByRole('radio', { name: /Add your own prompts/ }));
+    expect(
+      await screen.findByText(/You've added 251 prompts, but at most 250 can run/)
+    ).toBeInTheDocument();
+    await expectRunBlocked();
   });
 
   it('a library that could not be loaded can be removed', async () => {

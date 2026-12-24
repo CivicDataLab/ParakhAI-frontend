@@ -530,9 +530,9 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
   // Tracks which auditId we've already fetched details for, preventing re-fetches
   // when effect deps like `request` change after a token refresh.
   const fetchedAuditIdRef = useRef<string | null>(null);
-  // Whether this page holds everything the draft has stored. Until it does, or if it never does
+  // Whether this page shows everything the draft has stored. Until it does, or if it never does
   // (its checks can fail to load on their own), saving the page would wipe what is stored
-  const isDraftOpenRef = useRef(!urlAuditId);
+  const [isDraftOpen, setIsDraftOpen] = useState(!urlAuditId);
   const persistOverviewTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const getDraftSnapshot = () => {
@@ -614,9 +614,8 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
         }>(GET_AUDIT_QUERY, { auditId: urlAuditId }, { organization: orgId });
 
         const audit = result?.audit;
-        if (!audit) setAuditError(DRAFT_NOT_OPENED);
+        let isWhole = Boolean(audit);
         if (audit) {
-          isDraftOpenRef.current = true;
           setEvaluationStatus(audit.status || EVALUATION_STATUS.DRAFT);
           setEvaluationCreatedAt(
             audit.createdAt
@@ -789,8 +788,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
                   lastModelTypeRef.current = snapshotModelType;
                 } catch (metricsError) {
                   console.warn('Failed to fetch modules/metrics for draft:', metricsError);
-                  isDraftOpenRef.current = false;
-                  setAuditError(DRAFT_NOT_OPENED);
+                  isWhole = false;
                   // Fallback to basic module construction if fetch fails
                   if (audit.modules && audit.modules.length > 0) {
                     const draftModules: Module[] = audit.modules.map((moduleName: string) => ({
@@ -811,6 +809,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
               } // end if (!modulesFetchedRef.current)
             } catch (modelError) {
               console.error('Error processing model snapshot:', modelError);
+              isWhole = false;
             }
           }
 
@@ -864,6 +863,10 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
           // using MetricsByModelType query to show all available modules
           // Only selected modules/metrics from draft are marked as selected
         }
+
+        // Last, so it is never true while anything above is still missing from the page
+        if (isWhole) setIsDraftOpen(true);
+        else setAuditError(DRAFT_NOT_OPENED);
       } catch (error) {
         console.error('Error fetching audit details:', error);
         setAuditError(DRAFT_NOT_OPENED);
@@ -954,7 +957,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
   ): Promise<boolean> => {
     const auditId = auditIdOverride || currentAuditId;
     if (!auditId) return false;
-    if (!isDraftOpenRef.current) {
+    if (!isDraftOpen) {
       setAuditError(DRAFT_NOT_OPENED);
       return false;
     }
@@ -1738,7 +1741,7 @@ const NewEvaluationContent: React.FC<NewEvaluationContentProps> = ({
       }
 
       if (auditId) {
-        const updated = !isDraftOpenRef.current || (await updateAuditConfig(auditId));
+        const updated = !isDraftOpen || (await updateAuditConfig(auditId));
         if (!updated) {
           return false;
         }

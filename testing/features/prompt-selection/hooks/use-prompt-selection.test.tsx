@@ -131,12 +131,22 @@ describe('usePromptSelection', () => {
     expect(await act(() => result.current.flush())).toBe(false);
     expect(result.current.saveState).toBe('failed');
     expect(result.current.saveError).toBe('Too long.');
+    expect(await act(() => result.current.saveNow('7'))).toBe('Too long.');
     expect(result.current.picks).toEqual([pick(1), pick(2)]);
 
     saveAnswer = accepted;
     expect(await act(() => result.current.flush())).toBe(true);
     expect(result.current.saveError).toBeNull();
     expect(saves().at(-1).pickedPrompts).toEqual([pick(1), pick(2)]);
+  });
+
+  it('does not ask for a sign-in that would not help when CivicDataSpace is down', async () => {
+    const { result } = await openReady();
+    const message = 'Authentication required';
+    saveAnswer = async () => ({ updateAudit: { success: false, message } });
+    act(() => result.current.addLibrary('c'));
+    await act(() => result.current.flush());
+    expect(result.current.saveError).toMatch(/couldn't be saved. Please try again/);
   });
 
   it('writes what the page shows before a run, even when nothing changed', async () => {

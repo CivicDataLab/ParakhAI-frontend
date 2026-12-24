@@ -60,7 +60,7 @@ n/a — the backend stores it. Nothing is kept in the browser's storage.
 - **The saved choice didn't load:** a message with "Try again"; the libraries can't be ticked and Run is off. An
   empty answer counts as a failed load, because saving over it would wipe the person's picks.
 - **A save fails:** the reason with "Try again", the choice stays on the page, and Back stays on the page too.
-- **The evaluation itself didn't open in full** (or its checks didn't load): the page says so and never saves over
+- **The evaluation itself is still opening, or didn't open in full** (or its checks didn't load): the page says so and never saves over
   the draft, on Back or otherwise. It used to replace the stored settings with a blank or default page.
 - **Two tabs:** the last save wins.
 

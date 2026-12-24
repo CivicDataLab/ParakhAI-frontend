@@ -16,6 +16,8 @@ const SAVE_FAILED = "Your prompts couldn't be saved. Please try again.";
 type Unsaved = { auditId: string; choice: PromptChoice };
 
 /**
+ * Docs: ../architecture.md
+ *
  * The libraries and picked prompts of one evaluation: loaded once, changed on the page, and saved
  * together a moment after the last change. Nothing else in the app writes them.
  *
@@ -188,7 +190,11 @@ async function sendChoice(
       { input: { auditId, testDatasetIds: choice.libraryIds, pickedPrompts: choice.picks } },
       { organization: orgId }
     );
-    return answer.updateAudit.success ? null : answer.updateAudit.message || SAVE_FAILED;
+    const { success, message } = answer.updateAudit;
+    if (success) return null;
+    // The backend also says this when it can't ask CivicDataSpace who is signed in, and signing in
+    // again wouldn't help then
+    return !message || message === 'Authentication required' ? SAVE_FAILED : message;
   } catch {
     // The client has already logged it
     return SAVE_FAILED;

@@ -103,6 +103,13 @@ const tooManyPicks = (picked: number, limit: number) =>
       `Unpick ${picked - limit} or remove a check.`
     : null;
 
+/** Why the prompts a person typed can't all run, in the backend's words; null when they can. */
+export const tooManyTyped = (typed: number, limit: number) =>
+  typed > limit
+    ? `You've added ${typed} prompts, but at most ${limit} can run with the checks you've chosen. ` +
+      `Remove ${typed - limit} or remove a check.`
+    : null;
+
 function missingValues(picks: PickedPrompt[], needs: NeededColumns): string | null {
   for (const [column, checks] of Object.entries(needs)) {
     const missing = picks.filter((pick) => lacks(pick, column)).length;

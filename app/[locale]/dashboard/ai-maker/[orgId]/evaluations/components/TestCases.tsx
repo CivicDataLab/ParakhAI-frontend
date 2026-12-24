@@ -11,6 +11,7 @@ import {
   mayDropPicks,
 } from '@/features/prompt-selection/components/ChosenLibraries';
 import { LibraryBox, LibraryTicksContext } from '@/features/prompt-selection/components/LibraryBox';
+import { Problem } from '@/features/prompt-selection/components/Problem';
 import type { PromptSelection } from '@/features/prompt-selection/hooks/use-prompt-selection';
 import {
   canAllRun,
@@ -23,6 +24,7 @@ import {
   columnsChecksNeed,
   describeRun,
   selectionProblem,
+  tooManyTyped,
 } from '@/features/prompt-selection/utils/picks';
 import {
   readTypedPrompts,
@@ -362,10 +364,12 @@ const TestCases: React.FC<TestCasesProps> = ({
     );
   }, [customPromptRows, selectedModules, selectedMetrics]);
 
+  const typedProblem = tooManyTyped(selectedCustomPromptCount, maxInputPrompts);
+  const canRunTyped = !typedProblem && missingCustomColumnsByMetric.length === 0;
   const isRunEvaluationDisabled =
     isRequestingAudit ||
     !hasTestCases ||
-    (testSourceMode === 'library' ? !canRunLibraries : missingCustomColumnsByMetric.length > 0);
+    (testSourceMode === 'library' ? !canRunLibraries : !canRunTyped);
   const runEvaluationButtonClassName = isRunEvaluationDisabled
     ? '!rounded-[8px] !cursor-not-allowed !border-none !bg-[#8c949d] !text-white hover:!bg-[#8c949d] hover:!text-white px-8 py-3 text-base font-bold'
     : '!rounded-[8px] !border-none !bg-primaryPurple2 px-8 py-3 text-base font-bold !text-white hover:!bg-[#6849EE] hover:!text-white';
@@ -745,13 +749,15 @@ const TestCases: React.FC<TestCasesProps> = ({
               >
                 Add Input Prompt
               </Button>
-              {selectedCustomPromptCount >= maxInputPrompts && (
+              {selectedCustomPromptCount === maxInputPrompts && (
                 <Text variant="bodySm" className="text-gray-600">
                   Maximum of {maxInputPrompts} input prompts reached. Unselect some sub-modules to
                   add more.
                 </Text>
               )}
             </div>
+
+            {typedProblem && <Problem>{typedProblem}</Problem>}
 
             {missingCustomColumnsByMetric.length > 0 && (
               <div className="mt-4 space-y-1">

@@ -26,7 +26,10 @@ type ChosenLibrariesProps = {
   problem: string | null;
 };
 
-/** The chosen libraries, what will run from each, and the prompts picked from them. */
+/**
+ * The chosen libraries, what will run from each, and the prompts picked from them.
+ * Docs: ../architecture.md
+ */
 export function ChosenLibraries(props: ChosenLibrariesProps) {
   const { orgId, selection, libraries, limit, needs, checkOptions, problem } = props;
   const { picks, tick, untick, edit } = selection;
