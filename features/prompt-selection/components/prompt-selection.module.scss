@@ -261,15 +261,6 @@
   gap: 4px;
 }
 
-.info {
-  display: inline-flex;
-  padding: 4px;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  cursor: help;
-}
-
 /* The cells the evaluation uses: the prompt, and the expected answer where the library has one */
 .libraryTable td:nth-child(2),
 .withAnswers td:nth-child(3) {

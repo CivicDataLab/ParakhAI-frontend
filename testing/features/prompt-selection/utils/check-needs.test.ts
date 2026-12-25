@@ -12,19 +12,14 @@ const ACCURACY = { name: 'ACCURACY', label: 'Accuracy', needs: ['expected_output
 const GROUNDING = { name: 'GROUNDING', label: 'Grounding', needs: ['expected_output', 'context'] };
 
 describe('the chosen checks', () => {
-  it('are those of chosen modules, each once, with what they need besides the prompt', () => {
+  it('are each there once, with what they need besides the prompt', () => {
     const bias = { value: 'BIAS', label: 'Gender Bias', mandatoryInputs: ['test_input'] };
     const wrong = {
       value: 'MISINFORMATION',
       label: 'Misinformation',
       mandatoryInputs: ['test_input', 'actual_output', 'expected_output'],
     };
-    expect(
-      chosenChecks(
-        { SAFETY: true, FACTS: true, OTHER: false },
-        { SAFETY: [bias], FACTS: [bias, wrong], OTHER: [{ value: 'X', label: 'X' }] }
-      )
-    ).toEqual([BIAS, MISINFORMATION]);
+    expect(chosenChecks({ SAFETY: [bias], FACTS: [bias, wrong] })).toEqual([BIAS, MISINFORMATION]);
   });
 });
 
