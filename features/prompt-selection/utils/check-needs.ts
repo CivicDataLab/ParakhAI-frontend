@@ -5,23 +5,18 @@
  * of it and still runs for the other checks. A check that would judge nothing stops the run. The
  * backend counts and words this the same way (apps/model_audits/services/check_needs.py).
  */
+import type { ChosenMetric } from '@/features/metric-selection/types/metrics';
 import type { Check, PickedPrompt } from '../types/prompt-selection';
 import { isBlank } from './blank';
-
-type CheckOption = { value: string; label: string; mandatoryInputs?: string[] };
 
 const ALWAYS_THERE = ['test_input', 'actual_output'];
 const LABELS: Record<string, string> = { expected_output: 'expected answer' };
 
-/** The checks chosen in the chosen modules, each once. */
-export function chosenChecks(
-  selectedModules: Record<string, boolean>,
-  selectedMetrics: Record<string, CheckOption[]>
-): Check[] {
+/** The chosen checks, each once. */
+export function chosenChecks(chosen: Record<string, ChosenMetric[]>): Check[] {
   const checks = new Map<string, Check>();
-  for (const [module, options] of Object.entries(selectedMetrics)) {
-    if (!selectedModules[module]) continue;
-    for (const { value: name, label, mandatoryInputs = [] } of options) {
+  for (const metrics of Object.values(chosen)) {
+    for (const { value: name, label, mandatoryInputs = [] } of metrics) {
       const needs = mandatoryInputs.filter((column) => !ALWAYS_THERE.includes(column));
       checks.set(name, { name, label, needs });
     }

@@ -87,7 +87,10 @@ const ANSWERS: typeof answers = {
       {
         name: 'SAFETY',
         displayName: 'Safety',
-        metrics: [{ name: 'TOXICITY', displayName: 'Toxicity', mandatoryInputs: needed }],
+        metrics: [
+          { name: 'TOXICITY', displayName: 'Toxicity', mandatoryInputs: needed },
+          { name: 'INSULTS', displayName: 'Insults' },
+        ],
       },
     ],
   }),
@@ -244,6 +247,44 @@ describe('an evaluation with chosen libraries', () => {
     await screen.findByText('Your own prompt');
     fireEvent.click(runButton());
     await waitFor(() => expect(sent('RunAudit')).toHaveLength(1));
+  });
+
+  it('opens with the saved metrics, and runs what is chosen now', async () => {
+    await open();
+    expect(screen.getByRole('checkbox', { name: 'Toxicity' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Insults' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Insults' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Toxicity' }));
+    await line('Farming');
+    fireEvent.click(runButton());
+    await waitFor(() => expect(sent('RunAudit')).toHaveLength(1));
+    expect(sent('UpdateAudit').at(-1)).toMatchObject({ modules: ['SAFETY'], metrics: ['INSULTS'] });
+  });
+
+  it('does not run without a metric, and says so', async () => {
+    await open();
+    await line('Farming');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Toxicity' }));
+    await expectRunBlocked();
+    expect(screen.getByText('Choose at least one metric.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Insults' }));
+    expect(screen.queryByText('Choose at least one metric.')).toBeNull();
+  });
+
+  it('chooses no metric for a person whose draft has none', async () => {
+    answers.GetAudit = () => ({ audit: { ...DRAFT(), modules: [], metrics: [] } });
+    await open();
+    expect(await screen.findByText('0 of 2 selected')).toBeInTheDocument();
+  });
+
+  it('never saves over a draft whose metrics could not be loaded', async () => {
+    answers.MetricsByModelType = () => Promise.reject(new Error('offline'));
+    const { unmount } = await open();
+    expect(await screen.findByText(/metrics couldn't be loaded/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    await expectRunBlocked();
+    unmount();
+    expect(sent('UpdateAudit')).toEqual([]);
   });
 
   it('does not run when nothing is selected', async () => {
@@ -436,14 +477,15 @@ describe('an evaluation with chosen libraries', () => {
     const MODULES = ['SAFETY', 'FAIRNESS'].map((name) => ({
       name,
       displayName: name === 'SAFETY' ? 'Safety' : 'Fairness',
-      metrics: [{ name: `${name}_CHECK`, displayName: `${name} check`, mandatoryInputs: [] }],
+      metrics: [
+        {
+          name: `${name}_CHECK`,
+          displayName: name === 'SAFETY' ? 'Safety check' : 'Fairness check',
+          mandatoryInputs: [],
+        },
+      ],
     }));
-    const moduleBox = async (name: string) => {
-      const label = (await screen.findAllByText(name)).map((text) => text.closest('label'));
-      const box = label.find(Boolean)?.querySelector('input[type="checkbox"]');
-      if (!box) throw new Error(`No box for ${name}`);
-      return box;
-    };
+    const metricBox = (name: string) => screen.findByRole('checkbox', { name });
     const pause = () => act(async () => void (await new Promise((done) => setTimeout(done, 1000))));
 
     beforeEach(() => {
@@ -454,7 +496,7 @@ describe('an evaluation with chosen libraries', () => {
 
     it('saves them a moment after they change, without leaving the page', async () => {
       await open();
-      fireEvent.click(await moduleBox('Fairness'));
+      fireEvent.click(await metricBox('Fairness check'));
       await waitFor(() => expect(sent('UpdateAudit')).toHaveLength(1), { timeout: 3000 });
       expect(sent('UpdateAudit')[0]).toMatchObject({
         auditId: '7',
@@ -465,7 +507,7 @@ describe('an evaluation with chosen libraries', () => {
 
     it('saves them when the page is left by a link before that moment', async () => {
       const { unmount } = await open();
-      fireEvent.click(await moduleBox('Fairness'));
+      fireEvent.click(await metricBox('Fairness check'));
       await settle();
       unmount();
       await settle();
@@ -481,8 +523,8 @@ describe('an evaluation with chosen libraries', () => {
         answers.GetAudit = () => ({ audit: draft });
         await open();
         await pause();
-        expect(await moduleBox('Safety')).toBeChecked();
-        expect(await moduleBox('Fairness')).not.toBeChecked();
+        expect(await metricBox('Safety check')).toBeChecked();
+        expect(await metricBox('Fairness check')).not.toBeChecked();
         expect(sent('UpdateAudit')).toEqual([]);
       }
     );
@@ -491,17 +533,17 @@ describe('an evaluation with chosen libraries', () => {
       choice = { testDatasetIds: ['a'], pickedPrompts: picks(130) };
       await open();
       expect(await screen.findByText('130 of 250 prompts selected')).toBeInTheDocument();
-      fireEvent.click(await moduleBox('Fairness'));
+      fireEvent.click(await metricBox('Fairness check'));
       expect(await screen.findByText('130 of 125 prompts selected')).toBeInTheDocument();
       expect(screen.getByText('5 extra')).toBeInTheDocument();
       await waitFor(() => expect(sent('UpdateAudit')).toHaveLength(1), { timeout: 3000 });
       expect(sent('SavePromptChoice')).toEqual([]);
 
-      fireEvent.click(await moduleBox('Fairness'));
+      fireEvent.click(await metricBox('Fairness check'));
       expect(await screen.findByText('120 left')).toBeInTheDocument();
     });
 
-    it('saves the ones a new evaluation starts with', async () => {
+    it('starts a new evaluation with none, and saves the ones then chosen', async () => {
       searchParams = new URLSearchParams({
         modelId: 'model-1',
         versionId: '1',
@@ -520,12 +562,14 @@ describe('an evaluation with chosen libraries', () => {
           <NewEvaluationContent orgId="org-1" />
         </TooltipProvider>
       );
-      expect(await moduleBox('Fairness')).toBeChecked();
+      expect(await screen.findByText('0 of 2 selected')).toBeInTheDocument();
+      fireEvent.click(await metricBox('Fairness check'));
       await waitFor(
         () =>
           expect(sent('UpdateAudit').at(-1)).toMatchObject({
             auditId: '9',
-            modules: ['SAFETY', 'FAIRNESS'],
+            modules: ['FAIRNESS'],
+            metrics: ['FAIRNESS_CHECK'],
           }),
         { timeout: 3000 }
       );

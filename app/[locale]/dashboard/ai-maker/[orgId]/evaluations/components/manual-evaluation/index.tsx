@@ -1,10 +1,11 @@
 ﻿'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { useParams, useRouter } from 'next/navigation';
 import { Button, Select, Spinner, Text, TextField } from 'opub-ui';
 import remarkGfm from 'remark-gfm';
+import { useMetricGroups } from '@/features/metric-selection/hooks/use-metric-groups';
 import { useGraphQL } from '@/lib/graphql-client';
 import { TEST_CASE_STATUS, type TestCaseStatus } from '@/constants';
 import type { SelectOption } from '../types';
@@ -18,7 +19,6 @@ import {
   GENERATE_PLAYGROUND_REASON_MUTATION,
   GET_PLAYGROUND_STATUS_QUERY,
   GET_TEST_CASES_QUERY,
-  METRICS_BY_MODEL_TYPE_QUERY,
   SUBMIT_TEST_CASE_MUTATION,
 } from './queries';
 import RecommendationModal from './RecommendationModal';
@@ -75,8 +75,19 @@ const ManualEvaluationFlow: React.FC<ManualEvaluationFlowProps> = ({
   const locale = params?.locale || 'en';
   const { request } = useGraphQL();
 
-  // Issue type options fetched from metricsByModelType
-  const [issueTypeOptions, setIssueTypeOptions] = useState<SubModuleInfo[]>([]);
+  // The metrics an issue can be about
+  const {
+    groups: metricGroups,
+    loadState: metricsState,
+    load: loadMetrics,
+  } = useMetricGroups(orgId);
+  const issueTypeOptions = useMemo<SubModuleInfo[]>(
+    () =>
+      metricGroups.flatMap((group) =>
+        group.metrics.map((metric) => ({ ...metric, module: group.name }))
+      ),
+    [metricGroups]
+  );
 
   // Playground evaluation status
   const [testCaseCount, setTestCaseCount] = useState(0);
@@ -142,32 +153,8 @@ const ManualEvaluationFlow: React.FC<ManualEvaluationFlowProps> = ({
   }, [auditId, orgId, request, onAuditStatusChange]);
 
   const fetchMetrics = useCallback(async () => {
-    if (!modelType) return;
-    try {
-      const result = await request<{
-        metricsByModelType: Array<{
-          name: string;
-          displayName: string;
-          metrics: Array<{ name: string; displayName: string; mandatoryInputs?: string[] }>;
-        }>;
-      }>(METRICS_BY_MODEL_TYPE_QUERY, { modelType, domain: domain ?? '' }, { organization: orgId });
-
-      const modules = result?.metricsByModelType ?? [];
-      const allMetrics = modules.flatMap((mod) =>
-        (mod.metrics ?? []).map((metric) => ({ ...metric, module: mod.name }))
-      );
-      setIssueTypeOptions(
-        allMetrics.map((m) => ({
-          name: m.name,
-          displayName: m.displayName || m.name,
-          mandatoryInputs: m.mandatoryInputs ?? [],
-          module: m.module,
-        }))
-      );
-    } catch (err) {
-      console.error('Error fetching metrics:', err);
-    }
-  }, [modelType, orgId, request]);
+    if (modelType) await loadMetrics(modelType, domain ?? '');
+  }, [modelType, domain, loadMetrics]);
 
   const fetchTestCases = useCallback(async () => {
     try {
@@ -723,7 +710,9 @@ const ManualEvaluationFlow: React.FC<ManualEvaluationFlowProps> = ({
         {hasCalledModel && status === TEST_CASE_STATUS.FAILED && (
           <EvaluateOutputSection
             issueRows={issueRows}
-            subModules={issueTypeOptions}
+            metricGroups={metricGroups}
+            metricsState={metricsState}
+            onRetryMetrics={() => void fetchMetrics()}
             onIssueRowsChange={setIssueRows}
             onAddIssue={handleAddIssue}
             onSave={handleSubmitTestCase}
