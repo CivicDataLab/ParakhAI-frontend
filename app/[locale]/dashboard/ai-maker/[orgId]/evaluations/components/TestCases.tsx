@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Button, DataTable, Spinner, Text, Tooltip } from 'opub-ui';
+import type { ChosenMetric } from '@/features/metric-selection/types/metrics';
+import { chosenNames } from '@/features/metric-selection/utils/metric-groups';
 import { LIBRARY_FIELDS } from '@/features/prompt-selection/api/prompt-selection-queries';
 import { useChosenLibraries } from '@/features/prompt-selection/api/use-chosen-libraries';
 import { mayDropLibrary } from '@/features/prompt-selection/components/ask-first';
@@ -22,7 +24,6 @@ import { librariesWithoutPicks, selectionProblem } from '@/features/prompt-selec
 import { Icons } from '@/components/icons';
 import { useGraphQL } from '@/lib/graphql-client';
 import { stripMarkdown, toTitleCase } from '@/utils';
-import type { SelectOption } from './types';
 
 const MAX_TASKS_PER_EVALUATION = 250;
 
@@ -32,8 +33,7 @@ interface TestCasesProps {
   /** The chosen libraries and every selected prompt, shared with the page that runs them. */
   promptSelection: PromptSelection;
   domain?: string | null;
-  selectedModules: Record<string, boolean>;
-  selectedMetrics: Record<string, SelectOption[]>;
+  selectedMetrics: Record<string, ChosenMetric[]>;
   onRunAudit: () => Promise<boolean>;
   isRequestingAudit: boolean;
 }
@@ -56,7 +56,6 @@ const TestCases: React.FC<TestCasesProps> = ({
   orgId,
   promptSelection,
   domain,
-  selectedModules,
   selectedMetrics,
   onRunAudit,
   isRequestingAudit,
@@ -76,20 +75,10 @@ const TestCases: React.FC<TestCasesProps> = ({
     void onRunAudit();
   };
 
-  const selectedSubModuleCount = useMemo(
-    () =>
-      Object.entries(selectedModules).reduce((count, [moduleName, isSelected]) => {
-        if (!isSelected) return count;
-        const metrics = selectedMetrics[moduleName];
-        return count + (Array.isArray(metrics) ? metrics.length : 0);
-      }, 0),
-    [selectedModules, selectedMetrics]
-  );
+  const metricCount = chosenNames(selectedMetrics).length;
 
   const maxInputPrompts =
-    selectedSubModuleCount > 0
-      ? Math.floor(MAX_TASKS_PER_EVALUATION / selectedSubModuleCount)
-      : MAX_TASKS_PER_EVALUATION;
+    metricCount > 0 ? Math.floor(MAX_TASKS_PER_EVALUATION / metricCount) : MAX_TASKS_PER_EVALUATION;
 
   // Debounce the library search so typing doesn't fire a request per keystroke
   useEffect(() => {
@@ -159,10 +148,7 @@ const TestCases: React.FC<TestCasesProps> = ({
   const titles = Object.fromEntries(
     chosenLibraries.flatMap(({ id, library }) => (library ? [[id, library.title]] : []))
   );
-  const checks = useMemo(
-    () => chosenChecks(selectedModules, selectedMetrics),
-    [selectedModules, selectedMetrics]
-  );
+  const checks = useMemo(() => chosenChecks(selectedMetrics), [selectedMetrics]);
   const problem = selectionProblem({ picks, libraryIds, limit: maxInputPrompts, checks });
   const isReady = loadState === 'ready';
   const isWaiting = librariesWithoutPicks(picks, libraryIds).length > 0;

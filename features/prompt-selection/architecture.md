@@ -260,8 +260,8 @@ For a maker, and again for an evaluator opening an accepted assignment; at deskt
 - [ ] A library with many columns scrolls sideways, with the headings and the tick boxes staying put.
 - [ ] A column's filter opens in front of the box, its list scrolls with the wheel, and the chosen filter shows above the table.
 - [ ] Opening a second filter closes the first at once; the bar with the page buttons has no scrollbar of its own.
-- [ ] The yellow box above the chosen libraries; its number follows the chosen modules.
-- [ ] Change a module or metric, wait a second and reload: the change is still there.
+- [ ] The yellow box above the chosen libraries; its number follows the chosen metrics.
+- [ ] Change a metric, wait a second and reload: the change is still there.
 - [ ] A search or filter that finds nothing still shows the headings and the filters.
 - [ ] In the box, the heading row is light violet with a line under it, also at the left above the tick boxes. The cells of
       Input and Expected Output are very light yellow, also in IndicSafe, which has its own "Prompt".
