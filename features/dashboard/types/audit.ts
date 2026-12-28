@@ -1,5 +1,15 @@
 export type RiskDistribution = Record<string, number>;
 
+/** A run that failed, in the backend's words for the person who ran it. */
+export type FailedRun = {
+  runNumber: number;
+  why: string;
+  whatToDo: string;
+  /** Model answers it had saved; opening the evaluation again clears them */
+  answersSaved: number;
+  failedAt: string | null;
+};
+
 export type Audit = {
   auditType: string;
   evaluationMode: string;
@@ -20,7 +30,8 @@ export type Audit = {
   failedTests: number;
   skippedTests: number;
   errorMessage: string | null;
-  errorDetails: any;
+  /** Oldest first; the last one is why the evaluation stands failed now */
+  failedRuns: FailedRun[];
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;
