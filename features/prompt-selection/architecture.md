@@ -267,7 +267,8 @@ For a maker, and again for an evaluator opening an accepted assignment; at deskt
       Input and Expected Output are very light yellow, also in IndicSafe, which has its own "Prompt".
 - [ ] The icon beside Input and Expected Output says only those are used, in front of the box, on pointing, by keyboard and
       on a press.
-- [ ] "Download CSV" is a small button with its icon, at the right just above the selected prompts.
+- [ ] "Download CSV" and "Add your own prompt" sit side by side at the right of the "Selected prompts" heading, the same
+      size, with a gap between them; on a phone they wrap without touching.
 - [ ] In the selected prompts, the prompt and answer are wide and From is narrow; on a phone the table scrolls.
 - [ ] Choose more metrics than the prompts fit: every prompt stays, and the extra ones are counted in red.
 - [ ] Take first, last and random; a number too high turns the field red and Select off.

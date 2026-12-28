@@ -124,11 +124,10 @@ describe('the selected prompts', () => {
     render(show(selection({ picks: picks(15) })));
     const download = button('Download CSV');
     expect(download.querySelector('svg')).not.toBeNull();
-    expect(download.className).toMatch(/kindSecondary/);
-    // Just above the table, below the buttons beside the heading
-    const { DOCUMENT_POSITION_FOLLOWING: AFTER } = Node;
-    expect(button('Add your own prompt').compareDocumentPosition(download)).toBe(AFTER);
-    expect(download.compareDocumentPosition(screen.getByRole('table'))).toBe(AFTER);
+    // Beside "Add your own prompt", and the same size and look
+    const add = button('Add your own prompt');
+    expect(download.nextElementSibling).toBe(add);
+    expect(download.className).toBe(add.className);
     fireEvent.click(download);
     expect(names).toEqual(['selected-prompts.csv']);
     expect((await files[0].text()).trim().split('\r\n')).toHaveLength(16);

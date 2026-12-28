@@ -53,8 +53,20 @@ export function SelectedPrompts(props: SelectedPromptsProps) {
           <Text variant="bodySm" color="subdued" role="status">
             {SAVE_NOTES[saveState]}
           </Text>
+          {picks.length > 0 && (
+            <Button
+              kind="secondary"
+              size="slim"
+              icon={<Icon source={IconDownload} size={16} color="highlight" />}
+              onClick={download}
+              className="!rounded-[8px]"
+            >
+              Download CSV
+            </Button>
+          )}
           <Button
             kind="secondary"
+            size="slim"
             disabled={picks.length >= limit}
             onClick={() => setIsAdding(true)}
             className="!rounded-[8px]"
@@ -64,20 +76,7 @@ export function SelectedPrompts(props: SelectedPromptsProps) {
         </div>
       </div>
 
-      <div className={styles.aboveTable}>
-        <SelectionSummary picks={picks} limit={limit} checks={checks} />
-        {picks.length > 0 && (
-          <Button
-            kind="secondary"
-            size="slim"
-            icon={<Icon source={IconDownload} size={16} color="highlight" />}
-            onClick={download}
-            className={`${styles.download} !rounded-[8px]`}
-          >
-            Download CSV
-          </Button>
-        )}
-      </div>
+      <SelectionSummary picks={picks} limit={limit} checks={checks} />
 
       {saveState === 'failed' && (
         <Problem onRetry={() => void selection.flush()}>{selection.saveError}</Problem>
