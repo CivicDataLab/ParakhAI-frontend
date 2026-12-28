@@ -1,8 +1,12 @@
 "use client";
 
 import { IconTrash } from "@tabler/icons-react";
-import { Button, Combobox, Icon, Select, Text, TextField } from "opub-ui";
-import { SEVERITY_OPTIONS, type SubModuleInfo } from "./types";
+import { Button, Icon, Select, Spinner, Text, TextField } from "opub-ui";
+import { IssueMetric } from "@/features/metric-selection/components/IssueMetric";
+import { MetricsNotLoaded } from "@/features/metric-selection/components/MetricsNotLoaded";
+import type { MetricGroup, MetricsLoadState } from "@/features/metric-selection/types/metrics";
+import { withoutMetrics } from "@/features/metric-selection/utils/metric-groups";
+import { SEVERITY_OPTIONS } from "./types";
 import { useState } from "react";
 
 export type EvaluationIssueRow = {
@@ -23,7 +27,9 @@ export const createEvaluationIssueRow = (): EvaluationIssueRow => ({
 
 type EvaluateOutputSectionProps = {
   issueRows: EvaluationIssueRow[];
-  subModules: SubModuleInfo[];
+  metricGroups: MetricGroup[];
+  metricsState: MetricsLoadState;
+  onRetryMetrics: () => void;
   onIssueRowsChange: (rows: EvaluationIssueRow[]) => void;
   onAddIssue: () => void;
   onSave: () => void;
@@ -34,7 +40,9 @@ type EvaluateOutputSectionProps = {
 
 const EvaluateOutputSection = ({
   issueRows,
-  subModules,
+  metricGroups,
+  metricsState,
+  onRetryMetrics,
   onIssueRowsChange,
   onAddIssue,
   onSave,
@@ -42,11 +50,6 @@ const EvaluateOutputSection = ({
   isSaving = false,
   saveDisabled = false,
 }: EvaluateOutputSectionProps) => {
-  // const issueOptions = subModules.map((sm) => ({
-  //   value: sm.name,
-  //   label: sm.displayName,
-  // }));
-
   const updateRow = (
     rowId: string,
     field: keyof Omit<EvaluationIssueRow, "id">,
@@ -78,23 +81,17 @@ const EvaluateOutputSection = ({
       </Text>
 
       {issueRows.map((row, index) => {
-        // 1. Find all issueTypes selected in OTHER rows
+        // Each metric can have one issue, so those of the other issues aren't offered here
         const selectedInOtherRows = issueRows
-          .filter((r) => r.id !== row.id) // Exclude the current row
-          .map((r) => r.issueType)
-          .filter(Boolean); // Remove empty strings
+          .filter((r) => r.id !== row.id && r.issueType)
+          .map((r) => r.issueType);
+        const availableMetrics = withoutMetrics(metricGroups, selectedInOtherRows);
 
-        // 2. Filter subModules to only show available ones (plus the one currently selected in this row, if any)
-        const availableIssueOptions = subModules
-          .filter((sm) => !selectedInOtherRows.includes(sm.name))
-          .map((sm) => ({
-            value: sm.name,
-            label: sm.displayName,
-          }));
-        
-        const selectedMetric = subModules.find((sm) => sm.name === row.issueType);
+        const selectedMetric = metricGroups
+          .flatMap((group) => group.metrics)
+          .find((metric) => metric.name === row.issueType);
         const metricRequiresExpectedOutput =
-          selectedMetric?.mandatoryInputs?.includes("expected_output") ?? false;
+          selectedMetric?.mandatoryInputs.includes("expected_output") ?? false;
         const generateDisabled =
           !row.issueType ||
           !row.severity ||
@@ -117,38 +114,23 @@ const EvaluateOutputSection = ({
               </button>
             )}
 
+            <div className="mb-6">
+              {metricsState === "ready" ? (
+                <IssueMetric
+                  issueId={row.id}
+                  groups={availableMetrics}
+                  chosen={row.issueType}
+                  onChange={(name) => updateRow(row.id, "issueType", name)}
+                />
+              ) : metricsState === "failed" ? (
+                <MetricsNotLoaded onRetry={onRetryMetrics} />
+              ) : (
+                <Spinner />
+              )}
+            </div>
+
             <div className="evaluate-output-issue-grid">
               <div className="evaluate-output-issue-grid__left space-y-6">
-                <div className="evaluate-output-issue-combobox">
-                  <Combobox
-                    label="Issue"
-                    requiredIndicator
-                    name={`issue-${row.id}`}
-                    required
-                    placeholder="Select issue type"
-                    list={availableIssueOptions} // 3. Use the dynamically filtered list here
-                    selectedValue={
-                      subModules.find((sm) => sm.name === row.issueType)
-                        ?.displayName ?? row.issueType
-                    }
-                    onChange={(value) => {
-                      if (Array.isArray(value)) {
-                        updateRow(
-                          row.id,
-                          "issueType",
-                          value.length > 0 ? value[value.length - 1].value : ""
-                        );
-                        return;
-                      }
-                      updateRow(
-                        row.id,
-                        "issueType",
-                        typeof value === "string" ? value : ""
-                      );
-                    }}
-                  />
-                </div>
-
               <Select
                 name={`severity-${row.id}`}
                 label="Risk Severity"

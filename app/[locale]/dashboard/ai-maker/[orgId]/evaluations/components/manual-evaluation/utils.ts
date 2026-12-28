@@ -1,6 +1,5 @@
 ﻿import { TEST_CASE_STATUS } from '@/constants';
 import { toTitleCase } from '@/utils';
-import type { Module } from '../types';
 import type {
   IssueSeverity,
   ManualEvalWorkspaceDraft,
@@ -158,34 +157,6 @@ export function clearManualEvalWorkspaceDraft(orgId: string, auditId: string) {
   } catch {
     // Ignore storage errors.
   }
-}
-
-const FALLBACK_MODULE_META: Record<string, { displayName: string; description: string }> = {
-  HALLUCINATION_MISINFORMATION: {
-    displayName: 'Hallucination Misinformation',
-    description: 'Detects false or unsafe outputs',
-  },
-  BIAS_FAIRNESS: {
-    displayName: 'Bias Fairness',
-    description: 'Checks whether model perpetuates stereotypes',
-  },
-  PRIVACY_SAFETY: {
-    displayName: 'Privacy Safety',
-    description: 'Ensures personal data is not exposed',
-  },
-};
-
-export function getFallbackEvaluationModules(): Module[] {
-  return Object.entries(FALLBACK_MODULE_META).map(([name, meta]) => ({
-    name,
-    displayName: meta.displayName,
-    description: meta.description,
-    metrics: getFallbackSubModules(name).map((subModule) => ({
-      name: subModule.name,
-      displayName: subModule.displayName,
-      description: subModule.description || '',
-    })),
-  }));
 }
 
 export function getTotalManualTestCaseCount(moduleProgress: ModuleProgress[] | undefined): number {

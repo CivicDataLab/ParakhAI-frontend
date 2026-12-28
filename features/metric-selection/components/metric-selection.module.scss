@@ -1,0 +1,103 @@
+.header,
+.headerActions,
+.groupName,
+.notLoaded {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.header {
+  justify-content: space-between;
+}
+
+.loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin-top: 8px;
+  container-type: inline-size;
+}
+
+.group {
+  display: grid;
+  gap: 8px 24px;
+  padding: 16px 0;
+  border-top: 1px solid #e1e3e5;
+}
+
+.metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* The module's name at the left with its metrics beside it, where there is room for both */
+@container (min-width: 720px) {
+  .group {
+    grid-template-columns: 200px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .groupName {
+    flex-direction: column;
+    align-items: flex-start;
+    padding-top: 8px;
+  }
+}
+
+.metric {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 4px 12px;
+  background-color: #ffffff;
+  border: 1px solid #c4c4c4;
+  border-radius: 20px;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+
+.metric:hover {
+  border-color: #644fc1;
+}
+
+.metric.chosen {
+  background-color: #f1eefb;
+  border-color: #644fc1;
+}
+
+/* The whole shape can be pressed, not only the words: the label reaches over all of it, and the design
+   system's wrapper must not hold it back. The info icon stays above that */
+.metric > div {
+  position: static;
+  margin: 0;
+  padding: 0;
+}
+
+.metric label {
+  cursor: pointer;
+}
+
+.metric label::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: '';
+}
+
+.metric > button {
+  position: relative;
+  z-index: 1;
+}
