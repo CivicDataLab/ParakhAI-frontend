@@ -1,6 +1,6 @@
 import type { AuditResult } from '@/features/ai-maker/utils/map-audit-results';
 import { isIssueResult, mapRiskLevel } from '@/features/ai-maker/utils/map-audit-results';
-import type { RiskDistribution } from '@/features/dashboard/types/audit';
+import type { Audit, FailedRun, RiskDistribution } from '@/features/dashboard/types/audit';
 import {
   AUDIT_TYPE,
   EVALUATION_STATUS,
@@ -133,6 +133,33 @@ const EVALUATOR_LABELS: Record<string, string> = {
   [AUDIT_TYPE.TECHNICAL_AUDIT]: 'Technical Evaluator',
 };
 
+/** "Run 1 failed on 24 Dec 2026, 3:00 pm" */
+export const describeFailedRun = ({ runNumber, failedAt }: FailedRun): string => {
+  if (!failedAt) return `Run ${runNumber} failed`;
+  const when = new Date(failedAt).toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  return `Run ${runNumber} failed on ${when}`;
+};
+
+/** Where a draft opens, beside the list it is on. An evaluator's page also needs the model it is for. */
+export const getDraftHref = (
+  listHref: string,
+  audit: Pick<Audit, 'id' | 'modelId' | 'modelVersionId'>,
+  isMaker: boolean
+): string => {
+  const params = new URLSearchParams({ auditId: audit.id });
+  if (!isMaker) {
+    params.set('modelId', audit.modelId);
+    if (audit.modelVersionId != null) params.set('versionId', String(audit.modelVersionId));
+  }
+  return `${listHref}/new?${params}`;
+};
+
 export const getEvaluatorLabel = (auditType: string | null | undefined): string => {
   const parsed = parseAuditType(auditType);
   if (parsed) return EVALUATOR_LABELS[parsed];
@@ -140,45 +167,6 @@ export const getEvaluatorLabel = (auditType: string | null | undefined): string 
 };
 
 export const getModeLabel = getEvaluationModeLabel;
-
-export const formatAuditErrorDetails = (audit: {
-  errorDetails: any;
-  errorMessage: string | null;
-}): string => {
-  const { errorDetails, errorMessage } = audit;
-
-  if (typeof errorDetails === 'string' && errorDetails.trim()) {
-    return errorDetails.trim();
-  }
-
-  if (errorDetails && typeof errorDetails === 'object') {
-    const details = errorDetails as Record<string, unknown>;
-
-    if (Object.keys(details).length > 0) {
-      for (const key of ['message', 'detail', 'error', 'description', 'errorMessage']) {
-        const value = details[key];
-        if (typeof value === 'string' && value.trim()) {
-          return value.trim();
-        }
-      }
-
-      try {
-        const serialized = JSON.stringify(errorDetails, null, 2);
-        if (serialized && serialized !== '{}') {
-          return serialized;
-        }
-      } catch {
-        // fall through to errorMessage
-      }
-    }
-  }
-
-  if (typeof errorMessage === 'string' && errorMessage.trim()) {
-    return errorMessage.trim();
-  }
-
-  return '';
-};
 
 export const parseEvaluatorRecommendation = (
   recommendations: unknown,

@@ -1,19 +1,3 @@
-export const METRICS_BY_MODEL_TYPE_QUERY = `
-  query MetricsByModelType($modelType: String!, $domain: String!) {
-    metricsByModelType(modelType: $modelType, domain: $domain) {
-      name
-      displayName
-      description
-      metrics {
-        name
-        displayName
-        description
-        mandatoryInputs
-      }
-    }
-  }
-`;
-
 export const GET_PLAYGROUND_STATUS_QUERY = `
   query PlaygroundEvaluationStatus($auditId: ID!) {
     playgroundEvaluationStatus(auditId: $auditId) {
